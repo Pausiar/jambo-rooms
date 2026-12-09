@@ -1,0 +1,126 @@
+// Wire protocol (plan §4). Pure JS: no DOM, no three. Runs in Node.
+
+export const PROTOCOL_VERSION = 1;
+
+export const MSG = Object.freeze({
+  // client -> host
+  HELLO: 'hello',
+  INPUT: 'input',
+  INTERACT: 'interact',
+  THROW: 'throw',
+  START: 'start',
+  RESTART: 'restart',
+  PING: 'ping',
+  // host -> client
+  WELCOME: 'welcome',
+  REJECT: 'reject',
+  PONG: 'pong',
+  SNAP: 'snap',
+  EV: 'ev',
+});
+
+export const EV = Object.freeze({
+  PLAYER_JOINED: 'playerJoined',
+  PLAYER_LEFT: 'playerLeft',
+  LOBBY: 'lobby',
+  ROUND_START: 'roundStart',
+  DAMAGE: 'damage',
+  DEATH: 'death',
+  GAME_OVER: 'gameOver',
+  SET_POS: 'setPos',
+  CLOCK_START: 'clockStart',
+  CLOCK_CANCEL: 'clockCancel',
+  CABLE_PULLED: 'cablePulled',
+  INK_SPLAT: 'inkSplat',
+  INK_HIT: 'inkHit',
+  EXPLOSION: 'explosion',
+  SFX: 'sfx',
+  POOP: 'poop',
+  ITEM_GIVEN: 'itemGiven',
+  IMPULSE: 'impulse',
+});
+
+// All floats on the wire are rounded to 2 decimals.
+export function r2(n) {
+  if (!Number.isFinite(n)) return n;
+  return Math.round(n * 100) / 100;
+}
+
+// ---- client -> host builders ----
+
+export const buildHello = (name) => ({ t: MSG.HELLO, name: String(name), v: PROTOCOL_VERSION });
+
+export const buildInput = ({ seq, x, z, yaw, pitch, run }) => ({
+  t: MSG.INPUT,
+  seq,
+  x: r2(x),
+  z: r2(z),
+  yaw: r2(yaw),
+  pitch: r2(pitch),
+  run: run ? 1 : 0,
+});
+
+export const buildInteract = (target) => ({ t: MSG.INTERACT, target: String(target) });
+
+export const buildThrow = (o, d) => ({
+  t: MSG.THROW,
+  o: { x: r2(o.x), y: r2(o.y), z: r2(o.z) },
+  d: { x: r2(d.x), y: r2(d.y), z: r2(d.z) },
+});
+
+export const buildStart = () => ({ t: MSG.START });
+
+export const buildRestart = () => ({ t: MSG.RESTART });
+
+export const buildPing = (c) => ({ t: MSG.PING, c });
+
+// ---- host -> client builders ----
+
+export const buildPong = (c, h) => ({ t: MSG.PONG, c, h: r2(h) });
+
+export const buildReject = (reason) => ({ t: MSG.REJECT, reason });
+
+// fields: {you, hostPlayerId, seed, state, startedAt, hostNow, spawn, players, decals, poops}
+export const buildWelcome = (fields) => ({ t: MSG.WELCOME, ...fields });
+
+// fields: {tick, time, elapsed, players, ents, projs}. The caller rounds floats with r2.
+export const buildSnap = (fields) => ({ t: MSG.SNAP, ...fields });
+
+// Event envelope: {t:'ev', e:<EV>, ...fields}. Targeted events are sent to one pid by the host.
+export const buildEv = (e, fields = {}) => ({ t: MSG.EV, e, ...fields });
+
+// ---- validation ----
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isVec3 = (v) => isObj(v) && isNum(v.x) && isNum(v.y) && isNum(v.z);
+
+// Shallow check of a client -> host message. Unknown types and malformed
+// fields return false and the host drops the message.
+export function validateClientMsg(msg) {
+  if (!isObj(msg) || typeof msg.t !== 'string') return false;
+  switch (msg.t) {
+    case MSG.HELLO:
+      return typeof msg.name === 'string' && isNum(msg.v);
+    case MSG.INPUT:
+      return (
+        isNum(msg.seq) &&
+        isNum(msg.x) &&
+        isNum(msg.z) &&
+        isNum(msg.yaw) &&
+        isNum(msg.pitch) &&
+        (msg.run === 0 || msg.run === 1)
+      );
+    case MSG.INTERACT:
+      return typeof msg.target === 'string' && msg.target.length > 0;
+    case MSG.THROW:
+      return isVec3(msg.o) && isVec3(msg.d);
+    case MSG.START:
+    case MSG.RESTART:
+      return true;
+    case MSG.PING:
+      return isNum(msg.c);
+    default:
+      return false;
+  }
+}

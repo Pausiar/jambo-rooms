@@ -1,0 +1,21 @@
+/* STUB (P0): replaced by T13. All UI elements live under #ui-root and use the jr- id prefix. */
+#ui-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #2b2712;
+  overflow: hidden;
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}

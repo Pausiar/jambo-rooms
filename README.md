@@ -1,0 +1,58 @@
+# Jambo Rooms
+
+Juego cooperativo en primera persona por habitaciones infinitas de pasillos amarillos. Hasta 8 jugadores por sala.
+
+## Requisitos
+
+- Node.js 22 o superior
+- Chrome o Chromium para las pruebas e2e
+
+## Cómo ejecutar
+
+```sh
+npm install
+npm run dev        # servidor de desarrollo en http://localhost:5173
+npm run build      # genera dist/
+npm run preview    # sirve dist/ en http://localhost:4173
+npm test           # pruebas unitarias (node --test)
+npm run e2e        # pruebas end-to-end con Playwright (requiere Chrome)
+```
+
+## Parámetros de URL
+
+- `room=<id>`: entra en una sala existente.
+- `transport=peer|bc`: `peer` (por defecto) usa PeerJS; `bc` usa BroadcastChannel (mismo navegador, varias pestañas).
+- `offline=1`: partida en solitario con transporte local.
+- `autostart=1`: salta el menú.
+- `name=<nombre>`: nombre del jugador.
+- `autojoin=1`: se une a la sala automáticamente.
+- `test=1`: modo de pruebas (input sin bloqueo de puntero, `__jambo.test = true`).
+
+## Sonidos
+
+Los archivos de audio van en `public/assets/sfx/` con estos nombres (mp3):
+
+- `clock.mp3`
+- `helicopter.mp3`
+- `godzilla.mp3`
+- `bark_fart.mp3`
+- `explosion.mp3`
+- `hum.mp3` (opcional)
+
+Si falta un archivo, el juego usa un sonido sintetizado de respaldo.
+
+## Multijugador con PeerJS
+
+El host crea una sala con PeerJS (servidor público de señalización y STUN). Si la conexión falla por NAT sin TURN, el menú muestra un error. El modo `bc` y la partida en solitario no dependen de PeerJS.
+
+Lista de comprobación manual para dos equipos:
+
+- [ ] Crear sala en el equipo A y copiar el enlace de invitación.
+- [ ] Unirse desde el equipo B con el enlace.
+- [ ] Ver a los dos jugadores en la lista de ambos.
+- [ ] Iniciar partida y moverse en ambos equipos.
+- [ ] Comprobar el audio posicional con cascos.
+
+## Despliegue
+
+`vercel.json` configura Vercel para ejecutar `npm run build` y publicar `dist/`.
