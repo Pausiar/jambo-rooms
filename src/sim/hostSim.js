@@ -146,6 +146,7 @@ export class HostSim {
     };
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
+    if (this.state === 'lobby') this._emitLobby();
     return p;
   }
 
@@ -153,6 +154,15 @@ export class HostSim {
     id = String(id);
     if (!this.players.delete(id)) return;
     if (id === this.hostPid) this.hostPid = this.players.keys().next().value ?? null;
+    if (this.state === 'lobby') this._emitLobby();
+  }
+
+  // Lobby roster broadcast (plan §4): sent on join/leave while in the lobby.
+  _emitLobby() {
+    this.emit({
+      e: EV.LOBBY,
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color })),
+    });
   }
 
   // ---- round control ---------------------------------------------------

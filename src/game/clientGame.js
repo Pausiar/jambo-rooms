@@ -1,8 +1,499 @@
-// STUB (P0): replaced in P3. No signature is given in plan §3; this is the
-// placeholder that main.js will call.
-export function createClientGame(opts = {}) {
-  return {
-    start() {},
-    stop() {},
+// Client orchestrator (plan §6): owns the render loop, the local player (controller
+// or spectator), the lobby/game screens, the audio unlock and event handling for
+// one session. main.js builds the session (host, local pair or guest) and hands it here.
+import { CFG } from '../config.js';
+import { createRenderer } from '../render/renderer.js';
+import { createEntityViews } from '../render/entityViews.js';
+import { createEffects } from '../render/effects.js';
+import { createChunkRenderer } from '../world/chunkRenderer.js';
+import * as tex from '../world/textures.js';
+import { createWorld } from '../world/mapgen.js';
+import { createController } from '../player/controller.js';
+import { createSpectator } from '../player/spectator.js';
+import { createInput } from '../player/input.js';
+import { createAudioManager } from '../audio/audioManager.js';
+import { createEntityAudio } from './entityAudio.js';
+import { findInteractTarget } from './interaction.js';
+import { EV } from '../net/protocol.js';
+import { clamp, forwardFromYawPitch } from '../util/math.js';
+import * as hud from '../ui/hud.js';
+import * as overlays from '../ui/overlays.js';
+import * as menu from '../ui/menu.js';
+
+const DEFAULT_COLOR = '#c9b458';
+const UNKNOWN_NAME = '???';
+const EVENT_LOG_MAX = 200;
+const MAX_FRAME_DT = 0.1;
+const CUSHION = 'cushion';
+
+/**
+ * opts:
+ *   hook        window.__jambo object; this module fills ready/world/session/sim/localId/eventLog/debug
+ *   canvas      the #game canvas
+ *   session     ClientSession (already welcomed)
+ *   welcome     the welcome message (from session.ready)
+ *   mode        'host' | 'client' | 'solo'
+ *   hostSim     HostSim when this page hosts (host or solo), else null
+ *   inviteLink  room link shown in the lobby and the pause overlay, or null
+ *   testMode    input test mode (no pointer lock gating)
+ *   onBack      called when the session is lost and the player presses "Volver al menú"
+ */
+export function createClientGame({
+  hook,
+  canvas,
+  session,
+  welcome,
+  mode = 'client',
+  hostSim = null,
+  inviteLink = null,
+  testMode = false,
+  onBack = () => {},
+} = {}) {
+  const isHost = mode !== 'client';
+  const localId = session.localId;
+
+  // pid -> {name, color}. Snapshots carry no names, so this roster is built from
+  // welcome.players, playerJoined/playerLeft and lobby events.
+  const roster = new Map();
+  const addRoster = (list) => {
+    for (const p of list ?? []) roster.set(p.id, { name: p.name, color: p.color });
   };
+  const nameOf = (id) => roster.get(id)?.name ?? UNKNOWN_NAME;
+  const colorOf = (id) => roster.get(id)?.color ?? DEFAULT_COLOR;
+  const rosterList = () => [...roster.entries()].map(([id, p]) => ({ id, name: p.name, color: p.color }));
+  const namedPlayers = (list) => (list ?? []).map((p) => ({ ...p, name: nameOf(p.id), color: colorOf(p.id) }));
+
+  // ---- rendering and input ----
+  const rend = createRenderer(canvas, CFG);
+  const scene = rend.scene;
+  const camera = rend.camera;
+  const input = createInput(canvas, { testMode });
+  const audio = createAudioManager();
+  const entityAudio = createEntityAudio(audio, CFG);
+  const entityViews = createEntityViews(scene, tex);
+  const effects = createEffects(scene, tex);
+  const chunkTex = {
+    wallpaper: tex.makeWallpaperTexture(),
+    carpet: tex.makeCarpetTexture(),
+    ceiling: tex.makeCeilingTexture(),
+  };
+  const spectator = createSpectator(null, CFG);
+
+  // ---- state ----
+  let screen = 'lobby'; // 'lobby' | 'game' | 'over' | 'disc'
+  let world = null;
+  let worldSeed = null;
+  let chunks = null;
+  let controller = null;
+  let localDead = false;
+  let roundStartedAt = null; // host clock (performance.now based), from roundStart.startedAt
+  let clockEndsAt = null;    // local performance.now() ms when the clock countdown ends
+  let audioReady = false;
+  let disposed = false;
+  let last = 0;
+
+  // Cache for HUD writes that happen every frame.
+  const shown = {};
+  const once = (key, value, write) => {
+    if (shown[key] === value) return;
+    shown[key] = value;
+    write(value);
+  };
+
+  // ---- audio ----
+  function unlockAudio() {
+    if (audioReady) return;
+    audioReady = true;
+    audio.unlock();
+    audio.preload();
+    entityAudio.startAmbient();
+  }
+
+  // ---- world ----
+  function setWorld(seed) {
+    worldSeed = seed;
+    world = hostSim && hostSim.seed === seed ? hostSim.world : createWorld(seed, CFG);
+    hook.world = world;
+    if (chunks) chunks.setWorld(world);
+    else chunks = createChunkRenderer(scene, world, chunkTex);
+    controller = createController(world, CFG);
+  }
+
+  function resetEffects() {
+    effects.clearAll();
+    effects.setDecals([]);
+    effects.setPoops([]);
+    entityViews.clear();
+  }
+
+  // ---- screens ----
+  function refreshPause() {
+    const want = screen === 'game' && !testMode && !input.isLocked();
+    overlays.showClickToPlay(want, { inviteLink });
+  }
+
+  function showLobbyScreen() {
+    screen = 'lobby';
+    menu.showLobby({ isHost, inviteLink, onStart: () => session.sendStart() });
+    menu.updateLobbyPlayers(rosterList());
+  }
+
+  function refreshLobby() {
+    if (screen === 'lobby') menu.updateLobbyPlayers(rosterList());
+  }
+
+  // Starts (or continues into) a round: world, spawn, screens. Effects are reset by the caller.
+  function beginRound(seed, startedAt, spawn) {
+    if (!world || seed !== worldSeed) setWorld(seed);
+    localDead = false;
+    clockEndsAt = null;
+    hud.setClockWarning(null);
+    roundStartedAt = startedAt;
+    if (spawn) {
+      controller.teleport(spawn.x, spawn.z, 0);
+      spectator.reset(spawn.x, spawn.z);
+    }
+    overlays.hideGameOver();
+    // The death overlay only hides on its own 4 s timer; clear it when a new round starts.
+    const deathEl = document.getElementById('jr-death');
+    if (deathEl) deathEl.hidden = true;
+    menu.hideMenus();
+    hud.showHud(true);
+    screen = 'game';
+    if (!hook.ready) hook.ready = true;
+    if (testMode) unlockAudio();
+    refreshPause();
+  }
+
+  function onRoundStart(ev) {
+    resetEffects();
+    beginRound(ev.seed, ev.startedAt, ev.spawns?.[localId] ?? null);
+  }
+
+  function onDeath(ev) {
+    if (ev.pid !== localId) {
+      hud.feed(`${nameOf(ev.pid)} ha muerto`);
+      return;
+    }
+    localDead = true;
+    clockEndsAt = null;
+    hud.setClockWarning(null);
+    overlays.showDeath(ev.cause);
+    if (controller) spectator.reset(controller.state.x, controller.state.z);
+  }
+
+  function onGameOver(ev) {
+    screen = 'over';
+    clockEndsAt = null;
+    hud.setClockWarning(null);
+    hud.setPrompt(null);
+    hud.setCrosshair(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    overlays.showClickToPlay(false);
+    overlays.showGameOver({
+      survivalMs: ev.survivalMs,
+      isHost,
+      onRestart: () => session.sendRestart(),
+    });
+  }
+
+  // ---- events ----
+  function onEvent(ev) {
+    hook.eventLog.push(ev);
+    if (hook.eventLog.length > EVENT_LOG_MAX) hook.eventLog.shift();
+
+    switch (ev.e) {
+      case EV.PLAYER_JOINED:
+        roster.set(ev.id, { name: ev.name, color: ev.color ?? colorOf(ev.id) });
+        hud.feed(`${ev.name} se ha unido`);
+        refreshLobby();
+        break;
+      case EV.PLAYER_LEFT:
+        roster.delete(ev.id);
+        hud.feed(`${ev.name ?? UNKNOWN_NAME} se ha ido`);
+        refreshLobby();
+        break;
+      case EV.LOBBY:
+        roster.clear();
+        addRoster(ev.players);
+        refreshLobby();
+        break;
+      case EV.ROUND_START:
+        onRoundStart(ev);
+        break;
+      case EV.DAMAGE:
+        if (ev.pid === localId) hud.flashDamage();
+        break;
+      case EV.DEATH:
+        onDeath(ev);
+        break;
+      case EV.GAME_OVER:
+        onGameOver(ev);
+        break;
+      case EV.SET_POS:
+        if (controller) controller.teleport(ev.x, ev.z, controller.state.yaw);
+        break;
+      case EV.CLOCK_START:
+        clockEndsAt = performance.now() + ev.ms;
+        audio.play('clock');
+        break;
+      case EV.CLOCK_CANCEL:
+        clockEndsAt = null;
+        hud.setClockWarning(null);
+        break;
+      case EV.CABLE_PULLED:
+        chunks?.animateCable(ev.cableId);
+        break;
+      case EV.INK_SPLAT:
+        effects.addInkDecal(ev);
+        effects.inkBurst(ev.x, ev.y, ev.z);
+        break;
+      case EV.INK_HIT:
+        if (ev.pid === localId) overlays.showInk(CFG.INK.OVERLAY_MS);
+        break;
+      case EV.EXPLOSION:
+        effects.explosion(ev.x, ev.y, ev.z);
+        audio.play('explosion', { pos: { x: ev.x, y: ev.y, z: ev.z } });
+        break;
+      case EV.SFX:
+        audio.play(ev.name, { pos: { x: ev.x, y: ev.y, z: ev.z } });
+        break;
+      case EV.POOP:
+        effects.addPoop(ev);
+        break;
+      case EV.ITEM_GIVEN:
+        hud.feed(`${nameOf(ev.pid)} ha recibido el Cojín del jambo`);
+        break;
+      case EV.IMPULSE:
+        // Targeted to this player, so no pid check is needed.
+        controller?.applyImpulse(ev.vx, ev.vz);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---- input helpers ----
+  function onWindowDown(e) {
+    unlockAudio();
+    if (screen !== 'game' || testMode || input.isLocked()) return;
+    const t = e.target;
+    if (t instanceof Element && t.closest('button, input, a, textarea')) return;
+    input.requestLock();
+  }
+
+  function throwCushion(eye, fwd) {
+    session.sendThrow(
+      { x: eye.x + fwd.x * 0.5, y: eye.y + fwd.y * 0.5, z: eye.z + fwd.z * 0.5 },
+      fwd,
+    );
+  }
+
+  // ---- frame ----
+  function updateGame(dt, tSec) {
+    const snap = session.getLatestSnapshot();
+    const view = session.getView();
+    const me = snap ? (snap.players.find((p) => p.id === localId) ?? null) : null;
+    const alive = screen === 'game' && session.roundState === 'playing' && !localDead && (me ? me.alive : true);
+    const canPlay = alive && (testMode || input.isLocked());
+    const others = view.players.filter((p) => p.id !== localId);
+
+    if (alive) {
+      if (canPlay) {
+        controller.update(dt, input);
+        session.sendInput({
+          x: controller.state.x,
+          z: controller.state.z,
+          yaw: controller.state.yaw,
+          pitch: controller.state.pitch,
+          run: controller.isRunning(),
+        });
+      } else {
+        input.consumeMouseDelta();
+      }
+      controller.applyToCamera(camera);
+    } else {
+      // Dead, between rounds, or the round is over: the spectator camera takes over.
+      spectator.update(dt, input, others, camera);
+    }
+
+    const clicked = input.consumeClick();
+    const pressE = input.consumePressed('KeyE');
+    const pressF = input.consumePressed('KeyF');
+    const heldItem = alive ? (me?.item ?? null) : null;
+
+    if (!alive) {
+      if (pressF) spectator.toggleFree();
+      if (clicked && screen === 'game') spectator.cycle(others);
+    }
+
+    let prompt = null;
+    if (canPlay) {
+      const eye = controller.getEye();
+      const fwd = controller.getForward();
+      const target = findInteractTarget({
+        eye,
+        forward: fwd,
+        cables: chunks ? chunks.getLoadedCables() : [],
+        dogs: view.ents,
+        cfg: CFG,
+      });
+      prompt = target ? target.prompt : null;
+      if (target && pressE) session.sendInteract(target.id);
+      if (clicked && heldItem === CUSHION) throwCushion(eye, fwd);
+    }
+
+    // World entities and effects.
+    entityViews.sync({ players: namedPlayers(view.players), ents: view.ents, projs: view.projs, localId }, camera, dt);
+    chunks.update(camera.position.x, camera.position.z, dt, tSec);
+    effects.update(dt, camera);
+    entityAudio.sync(view.ents, null, dt);
+    const fwdCam = forwardFromYawPitch(camera.rotation.y, camera.rotation.x);
+    audio.setListener(
+      { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      fwdCam,
+    );
+
+    // HUD.
+    if (screen === 'game' || screen === 'over') {
+      once('hp', me ? me.hp : CFG.MAX_HP, (v) => hud.setHealth(v, CFG.MAX_HP));
+      once('item', heldItem, (v) => hud.setHeldItem(v));
+      once('prompt', prompt, (v) => hud.setPrompt(v));
+      once('cross', canPlay, (v) => hud.setCrosshair(v));
+
+      const list = namedPlayers(view.players).map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        hp: p.hp,
+        alive: p.alive,
+        isLocal: p.id === localId,
+      }));
+      once('players', JSON.stringify(list), () => hud.setPlayerList(list));
+
+      if (screen === 'game' && roundStartedAt !== null) {
+        const secs = Math.floor(Math.max(0, session.getHostNow() - roundStartedAt) / 1000);
+        once('timer', secs, (s) => hud.setTimer(s * 1000));
+      }
+      if (clockEndsAt !== null) hud.setClockWarning(Math.max(0, clockEndsAt - performance.now()));
+
+      const spectating =
+        !alive && screen === 'game' && spectator.mode === 'follow' && spectator.targetId
+          ? nameOf(spectator.targetId)
+          : null;
+      once('spectate', spectating, (v) => hud.setSpectating(v));
+    }
+  }
+
+  function frame(now) {
+    if (disposed) return;
+    requestAnimationFrame(frame);
+    const dt = clamp((now - last) / 1000, 0, MAX_FRAME_DT);
+    last = now;
+    if (world && controller) updateGame(dt, now / 1000);
+    rend.render();
+  }
+
+  function onClosed() {
+    if (disposed) return;
+    screen = 'disc';
+    overlays.showClickToPlay(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    overlays.showDisconnected(
+      isHost ? 'Se ha perdido la conexión.' : 'El anfitrión se ha desconectado',
+      onBack,
+    );
+  }
+
+  // ---- debug hook (window.__jambo.debug, plan §4) ----
+  function installDebug() {
+    hook.debug = {
+      // Host only: spawns an entity. Without x,z it spawns 3 m in front of the player.
+      spawn(kind, x, z) {
+        if (!hostSim || !controller) return null;
+        if (x === undefined || z === undefined) {
+          const eye = controller.getEye();
+          const f = controller.getForward();
+          const h = Math.hypot(f.x, f.z) || 1;
+          x = eye.x + (f.x / h) * 3;
+          z = eye.z + (f.z / h) * 3;
+        }
+        const ent = hostSim.debugSpawn(kind, x, z);
+        // Clocks face the player, like the director's spawns.
+        if (ent && kind === 'clock') ent.ry = Math.atan2(controller.state.x - x, controller.state.z - z);
+        return ent ? ent.id : null;
+      },
+      giveItem(item = CUSHION) {
+        if (hostSim) hostSim.debugGiveItem(localId, item);
+      },
+      damage(n) {
+        if (hostSim) hostSim.debugDamage(localId, n);
+      },
+      // On the host this also moves the sim player. On clients it only moves the local
+      // view, and the host will reject the jump with setPos.
+      teleport(x, z) {
+        if (hostSim) {
+          const p = hostSim.players.get(localId);
+          if (p) {
+            p.x = x;
+            p.z = z;
+            p.lastPos = { x, z, t: hostSim.now() };
+          }
+        }
+        controller?.teleport(x, z, controller.state.yaw);
+      },
+      lookAt(x, y, z) {
+        if (!controller) return;
+        const e = controller.getEye();
+        const dx = x - e.x;
+        const dy = y - e.y;
+        const dz = z - e.z;
+        const h = Math.hypot(dx, dz);
+        controller.state.yaw = Math.atan2(-dx, -dz);
+        controller.state.pitch = clamp(Math.atan2(dy, h), -CFG.PITCH_LIMIT, CFG.PITCH_LIMIT);
+      },
+    };
+  }
+
+  // ---- lifecycle ----
+  function start() {
+    hud.initHud();
+    installDebug();
+    hook.session = session;
+    hook.localId = localId;
+    hook.sim = hostSim;
+    hook.mode = mode;
+    hook.test = testMode;
+
+    session.onEvent(onEvent);
+    session.onClose(onClosed);
+    input.onLockChange(() => refreshPause());
+    window.addEventListener('mousedown', onWindowDown);
+
+    addRoster(welcome?.players);
+
+    if (welcome?.state === 'playing') {
+      // Late join: spawn alive, with the decals and poops from the welcome.
+      beginRound(welcome.seed, welcome.startedAt, welcome.spawn ?? null);
+      effects.setDecals(welcome.decals ?? []);
+      effects.setPoops(welcome.poops ?? []);
+    } else if (mode === 'solo') {
+      // Solo has no lobby: the local host starts the round right away.
+      screen = 'lobby';
+      session.sendStart();
+    } else {
+      showLobbyScreen();
+    }
+
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  function stop() {
+    disposed = true;
+    window.removeEventListener('mousedown', onWindowDown);
+    input.dispose();
+  }
+
+  return { start, stop };
 }
