@@ -353,8 +353,12 @@ export function createWorld(seed, cfg = CFG) {
     return cells.slice(0, count).map((c) => ({ x: cellCenter(c.gx), z: cellCenter(c.gz) }));
   }
 
+  // P0 stub: W1 implements the wall-spot search (PLAN2 B.1).
+  const findWallSpot = (rng, cx, cz, minD, maxD, opts = {}) => null;
+
   return {
     seed,
+    findWallSpot,
     isSolidCell,
     isSolidAt,
     cellOf,

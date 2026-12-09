@@ -1,4 +1,5 @@
 // Wire protocol (plan §4). Pure JS: no DOM, no three. Runs in Node.
+import { CFG } from '../config.js';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -11,6 +12,7 @@ export const MSG = Object.freeze({
   START: 'start',
   RESTART: 'restart',
   PING: 'ping',
+  CHAT: 'chat',
   // host -> client
   WELCOME: 'welcome',
   REJECT: 'reject',
@@ -38,7 +40,24 @@ export const EV = Object.freeze({
   POOP: 'poop',
   ITEM_GIVEN: 'itemGiven',
   IMPULSE: 'impulse',
+  CHAT: 'chat',
+  ENT_DEATH: 'entDeath',
+  PIECE_COLLECTED: 'pieceCollected',
+  WIN: 'win',
+  NUTELLA_HIT: 'nutellaHit',
+  SHOT: 'shot',
+  BOND_SPAWNED: 'bondSpawned',
 });
+
+// Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
+//   foot     s: walk|leave
+//   wallchar s: idle|used, ry = wall-facing yaw
+//   bond     s: follow|shoot|leave, o = owner pid
+//   rabbit   s: idle|active|done (idle = masked, active = unmasked and making noise,
+//            done = masked again, leaving). Noises are NOT a new event: the host
+//            emits the existing sfx event {e:'sfx', name:'noises/noiseNN', x, y, z}
+//            with NN in 01..11 (lazy files at public/assets/sfx/noises/noiseNN.mp3;
+//            they are not in CFG.SFX and not preloaded).
 
 // All floats on the wire are rounded to 2 decimals.
 export function r2(n) {
@@ -73,6 +92,19 @@ export const buildStart = () => ({ t: MSG.START });
 export const buildRestart = () => ({ t: MSG.RESTART });
 
 export const buildPing = (c) => ({ t: MSG.PING, c });
+
+export const buildChat = (text) => ({ t: MSG.CHAT, text: sanitizeChat(text) });
+
+// Chat text: no HTML escaping here. The UI must render it with textContent only.
+// Control chars, bidi/zero-width marks become spaces; whitespace collapses; the
+// result is cut on code points (emoji are not split) to `max`.
+const CHAT_STRIP_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/g;
+export function sanitizeChat(text, max = CFG.CHAT.MAX_LEN) {
+  let s = String(text ?? '').replace(CHAT_STRIP_RE, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  s = Array.from(s).slice(0, max).join('');
+  return s.trim();
+}
 
 // ---- host -> client builders ----
 
@@ -120,6 +152,8 @@ export function validateClientMsg(msg) {
       return true;
     case MSG.PING:
       return isNum(msg.c);
+    case MSG.CHAT:
+      return typeof msg.text === 'string' && msg.text.length <= 1000;
     default:
       return false;
   }

@@ -2,6 +2,24 @@
 
 Juego cooperativo en primera persona por habitaciones infinitas de pasillos amarillos. Hasta 8 jugadores por sala.
 
+## Objetivo
+
+Encontrad las 10 piezas (Hadoop, Flink, Hive, HBase, Pig, Chukwa, Tajo, Mahout, Tez y Flume) repartidas por el laberinto. Cada pieza se recoge al pasar a menos de 1,5 m o pulsando E cerca de ella. Cuando el equipo reúne las 10 se gana la partida.
+
+## Controles
+
+- `WASD`: moverse; `Shift`: correr; ratón: mirar.
+- `E`: interactuar y recoger piezas.
+- `Enter`: abrir el chat. `Enter` envía y `Esc` cancela.
+- `F`: modo espectador (al estar eliminado).
+
+## Personajes
+
+- **Godzilla** (reloj y perseguidor): mirarlo lo activa; si no te alejas, te elimina. Con un cojín lo derribas.
+- **Pie de Nutella**: aparece cerca y, si te toca, te cubre la pantalla de nutella durante unos segundos. No hace daño.
+- **Wall WhatsApp**: en una pared; pulsa E para que aparezca un **007** que te sigue y dispara al Godzilla cercano. El 007 desaparece si mueres o si el Godzilla cae.
+- **Conejo "Se acabó el silencio"**: aparece a distancia de los jugadores. Pulsa E una vez para que se quite la mascarilla y emita ruidos durante 20 s. No hace daño.
+
 ## Requisitos
 
 - Node.js 22 o superior
@@ -38,8 +56,17 @@ Los archivos de audio van en `public/assets/sfx/` con estos nombres (mp3):
 - `bark_fart.mp3`
 - `explosion.mp3`
 - `hum.mp3` (opcional)
+- `whatsapp.mp3` (ya incluido)
+
+`shot` y `nutella` no tienen archivo: se sintetizan en el navegador.
+
+Los ruidos del conejo son `public/assets/sfx/noises/noise01.mp3` … `noise11.mp3`. Se cargan de forma perezosa al activarse (no forman parte de la precarga) y se referencian como `noises/noiseNN`.
 
 Si falta un archivo, el juego usa un sonido sintetizado de respaldo.
+
+## Despliegue de assets nuevos
+
+Los assets nuevos van bajo `public/assets/` y se referencian con `import.meta.env.BASE_URL` (nunca con `/assets` a secas), porque GitHub Pages sirve bajo `/jambo-rooms/`. `pages.yml` no cambia.
 
 ## Multijugador con PeerJS
 
