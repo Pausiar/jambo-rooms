@@ -83,7 +83,7 @@ function paintInk(canvas) {
   for (let i = 0; i < blobs; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
-    const r = (0.08 + Math.random() * 0.22) * Math.min(w, h);
+    const r = (0.04 + Math.random() * 0.12) * Math.min(w, h);
     const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
     g.addColorStop(0, 'rgba(26,60,255,0.95)');
     g.addColorStop(0.7, 'rgba(26,60,255,0.85)');
