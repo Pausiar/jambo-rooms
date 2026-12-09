@@ -1,8 +1,12 @@
-// Overlays de pantalla completa: tinta, pausa/click para jugar, muerte, fin de ronda, desconexion.
-// Todo el DOM vive bajo #ui-root con prefijo jr-.
+// Overlays de pantalla completa: tinta, nutella, pausa/click para jugar, muerte, fin de ronda,
+// victoria, desconexion. Todo el DOM vive bajo #ui-root con prefijo jr-.
+import { CFG } from '../config.js';
+
 let root = null;
 let inkCanvas = null;
 let inkAnim = null;
+let nutellaCanvas = null;
+let nutellaAnim = null;
 let pauseEl = null;
 let pauseRefs = {};
 let deathEl = null;
@@ -10,6 +14,9 @@ let deathTimer = 0;
 let gameoverEl = null;
 let gameoverRefs = {};
 let gameoverHandler = null;
+let winEl = null;
+let winRefs = {};
+let winHandler = null;
 let discEl = null;
 
 function el(tag, attrs = {}, children = []) {
@@ -122,6 +129,73 @@ export function showInk(ms) {
   };
 }
 
+// ---- Nutella: manchas marrones que tapan la vista y se desvanecen linealmente ----
+
+function makeNutellaCanvas() {
+  const c = el('canvas', { id: 'jr-nutella', class: 'jr-nutella' });
+  getRoot().append(c);
+  return c;
+}
+
+function paintNutella(canvas) {
+  const w = (canvas.width = window.innerWidth);
+  const h = (canvas.height = window.innerHeight);
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  const s = Math.min(w, h);
+  // Manchas grandes y solapadas: cubren ~70-85% de la pantalla.
+  const blobs = 16 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < blobs; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const r = (0.14 + Math.random() * 0.16) * s;
+    const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
+    g.addColorStop(0, '#6b3a1a');
+    g.addColorStop(0.75, '#4a2a12');
+    g.addColorStop(1, '#3a200e');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    const n = 18;
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const rr = r * (0.8 + Math.random() * 0.3);
+      const px = x + Math.cos(a) * rr;
+      const py = y + Math.sin(a) * rr;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Brillo de la nutella: reflejo claro y alargado.
+    const hx = x - r * 0.3;
+    const hy = y - r * 0.35;
+    const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 0.45);
+    hg.addColorStop(0, 'rgba(255, 226, 190, 0.38)');
+    hg.addColorStop(1, 'rgba(255, 226, 190, 0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy, r * 0.42, r * 0.2, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function showNutella(ms) {
+  if (!nutellaCanvas) nutellaCanvas = makeNutellaCanvas();
+  paintNutella(nutellaCanvas);
+  nutellaCanvas.style.display = 'block';
+  if (nutellaAnim) nutellaAnim.cancel();
+  const duration = Math.max(1, ms || CFG.FOOT.OVERLAY_MS);
+  nutellaAnim = nutellaCanvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration,
+    easing: 'linear',
+    fill: 'forwards',
+  });
+  nutellaAnim.onfinish = () => {
+    nutellaCanvas.style.display = 'none';
+    nutellaAnim = null;
+  };
+}
+
 // ---- Pausa / click para jugar ----
 
 function buildPause() {
@@ -135,7 +209,7 @@ function buildPause() {
     el('div', { class: 'jr-panel jr-pause-panel' }, [
       el('h1', { class: 'jr-title', text: 'JAMBO ROOMS' }),
       el('p', { class: 'jr-big', text: 'Haz click para jugar' }),
-      el('p', { class: 'jr-small', text: 'WASD mover · Shift correr · E interactuar · Esc pausa' }),
+      el('p', { class: 'jr-small', text: 'WASD mover · Shift correr · E interactuar · Esc pausa · Enter chat' }),
       pauseRefs.linkRow,
       pauseRefs.msg,
     ]),
@@ -179,6 +253,7 @@ export function showDeath(cause) {
 
 function buildGameover() {
   gameoverRefs.time = el('p', { class: 'jr-big' });
+  gameoverRefs.pieces = el('p', { class: 'jr-big', hidden: '' });
   gameoverRefs.restart = el('button', { id: 'jr-restart', type: 'button', class: 'jr-btn', text: 'Reiniciar ronda' });
   gameoverRefs.wait = el('p', { class: 'jr-small', text: 'Esperando al anfitrión…' });
   gameoverRefs.restart.addEventListener('click', () => gameoverHandler && gameoverHandler());
@@ -186,6 +261,7 @@ function buildGameover() {
     el('div', { class: 'jr-panel' }, [
       el('h1', { class: 'jr-title', text: 'FIN DE LA RONDA' }),
       gameoverRefs.time,
+      gameoverRefs.pieces,
       gameoverRefs.restart,
       gameoverRefs.wait,
     ]),
@@ -193,10 +269,13 @@ function buildGameover() {
   getRoot().append(gameoverEl);
 }
 
-export function showGameOver({ survivalMs, isHost, onRestart } = {}) {
+export function showGameOver({ survivalMs, got, total, isHost, onRestart } = {}) {
   if (!gameoverEl) buildGameover();
   gameoverHandler = onRestart || null;
   gameoverRefs.time.textContent = `Sobrevivisteis ${fmtClock(survivalMs)}`;
+  const hasGot = got != null;
+  gameoverRefs.pieces.hidden = !hasGot;
+  gameoverRefs.pieces.textContent = hasGot ? `Piezas: ${Math.max(0, Math.floor(got))}/${Math.max(0, Math.floor(total ?? CFG.PIECES.LIST.length))}` : '';
   gameoverRefs.restart.hidden = !isHost;
   gameoverRefs.wait.hidden = !!isHost;
   gameoverEl.hidden = false;
@@ -204,6 +283,44 @@ export function showGameOver({ survivalMs, isHost, onRestart } = {}) {
 
 export function hideGameOver() {
   if (gameoverEl) gameoverEl.hidden = true;
+}
+
+// ---- Victoria: las 10 piezas reunidas ----
+
+function buildWin() {
+  winRefs.time = el('p', { class: 'jr-big' });
+  winRefs.list = el('ul', { class: 'jr-list jr-win-list' });
+  winRefs.restart = el('button', { id: 'jr-win-restart', type: 'button', class: 'jr-btn', text: 'Nueva partida' });
+  winRefs.wait = el('p', { class: 'jr-small', text: 'Esperando al anfitrión…' });
+  winRefs.restart.addEventListener('click', () => winHandler && winHandler());
+  winEl = el('div', { id: 'jr-win', class: 'jr-screen jr-win', hidden: '' }, [
+    el('div', { class: 'jr-panel' }, [
+      el('h1', { class: 'jr-title', text: '¡VICTORIA!' }),
+      winRefs.time,
+      winRefs.list,
+      winRefs.restart,
+      winRefs.wait,
+    ]),
+  ]);
+  getRoot().append(winEl);
+}
+
+export function showVictory({ timeMs, pieces = [], isHost, onRestart } = {}) {
+  if (!winEl) buildWin();
+  winHandler = onRestart || null;
+  const n = pieces.length;
+  winRefs.time.textContent = `Habéis reunido las ${n} piezas en ${fmtClock(timeMs)}`;
+  winRefs.list.replaceChildren(...pieces.map((p) => el('li', {}, [
+    el('span', { class: 'jr-win-name', text: `${p.name ?? '???'} — por ${p.by ?? '???'}` }),
+  ])));
+  winRefs.restart.hidden = !isHost;
+  winRefs.wait.hidden = !!isHost;
+  winEl.hidden = false;
+}
+
+export function hideVictory() {
+  winHandler = null;
+  if (winEl) winEl.hidden = true;
 }
 
 // ---- Desconexion ----

@@ -353,8 +353,44 @@ export function createWorld(seed, cfg = CFG) {
     return cells.slice(0, count).map((c) => ({ x: cellCenter(c.gx), z: cellCenter(c.gz) }));
   }
 
-  // P0 stub: W1 implements the wall-spot search (PLAN2 B.1).
-  const findWallSpot = (rng, cx, cz, minD, maxD, opts = {}) => null;
+  // Wall-spot search (PLAN2 B.1). Finds a cell next to a wall face that has an
+  // open corridor in front of it, and returns a point on that face.
+  // `n` points from the wall into the open cell.
+  function findWallSpot(rng, cx, cz, minD, maxD, opts = {}) {
+    const tries = opts.tries ?? 60;
+    const avoid = opts.avoid ?? [];
+    const half = CELL / 2;
+    const NORMALS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+    for (let i = 0; i < tries; i++) {
+      const ang = rng() * Math.PI * 2;
+      const d = minD + rng() * (maxD - minD);
+      const gx = cellOf(cx + Math.cos(ang) * d);
+      const gz = cellOf(cz + Math.sin(ang) * d);
+      const dist = dist2D(cx, cz, cellCenter(gx), cellCenter(gz));
+      if (dist < minD || dist > maxD) continue;
+      if (isSolidCell(gx, gz)) continue;
+
+      const start = Math.floor(rng() * 4);
+      for (let k = 0; k < 4; k++) {
+        const [nx, nz] = NORMALS[(start + k) % 4];
+        const sgx = gx - nx;
+        const sgz = gz - nz;
+        if (!isSolidCell(sgx, sgz)) continue;
+        if (isSolidCell(gx + nx, gz + nz)) continue;
+        // Tangent t = (nz, nx): both neighbours of the wall cell along it must be solid.
+        const tx = nz;
+        const tz = nx;
+        if (!isSolidCell(sgx + tx, sgz + tz) || !isSolidCell(sgx - tx, sgz - tz)) continue;
+
+        const x = cellCenter(gx) - nx * half + nx * 0.03;
+        const z = cellCenter(gz) - nz * half + nz * 0.03;
+        if (avoid.some((a) => dist2D(x, z, a.x, a.z) <= (a.r ?? 0))) continue;
+        return { x, z, nx, nz, gx, gz };
+      }
+    }
+    return null;
+  }
 
   return {
     seed,

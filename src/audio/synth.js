@@ -29,6 +29,14 @@ function envelope(ctx, t0, peak, attack, t1) {
   return g;
 }
 
+// Gain node that starts at `peak` at t0 and decays exponentially with time constant tau.
+function decayGain(ctx, t0, peak, tau) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(peak, t0);
+  g.gain.setTargetAtTime(0, t0, tau);
+  return g;
+}
+
 // Oscillator with a decaying envelope, routed to `out`.
 function tone(ctx, out, type, freq, t0, t1, peak, attack = 0.003) {
   const o = ctx.createOscillator();

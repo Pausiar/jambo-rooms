@@ -135,3 +135,56 @@ test('getChunkData for 25 chunks takes < 50 ms in Node', () => {
   const ms = performance.now() - t0;
   assert.ok(ms < 50, `took ${ms.toFixed(1)} ms`);
 });
+
+test('findWallSpot: results sit on a wall face with a corridor in front and the right distance', () => {
+  let found = 0;
+  for (const seed of [42, 7, 1001]) {
+    const w = createWorld(seed);
+    const rng = mulberry32(seed + 3);
+    for (let i = 0; i < 120; i++) {
+      const cx = 200 + i * 5;
+      const cz = -120 + i * 3;
+      const minD = 8;
+      const maxD = 30;
+      const s = w.findWallSpot(rng, cx, cz, minD, maxD);
+      if (!s) continue;
+      found++;
+      const { gx, gz, nx, nz } = s;
+      assert.equal(w.isSolidCell(gx, gz), false, 'spot cell must be open');
+      assert.equal(w.isSolidCell(gx - nx, gz - nz), true, 'cell behind must be solid');
+      assert.equal(w.isSolidCell(gx + nx, gz + nz), false, 'cell in front must be open');
+      const tx = nz, tz = nx;
+      assert.equal(w.isSolidCell(gx - nx + tx, gz - nz + tz), true, 'tangent wall cell +t solid');
+      assert.equal(w.isSolidCell(gx - nx - tx, gz - nz - tz), true, 'tangent wall cell -t solid');
+      assert.ok(Math.abs(nx) + Math.abs(nz) === 1, 'normal is axis-aligned');
+      const d = Math.hypot(w.cellCenter(gx) - cx, w.cellCenter(gz) - cz);
+      assert.ok(d >= minD - 1e-9 && d <= maxD + 1e-9, `distance ${d}`);
+      assert.equal(s.x, w.cellCenter(gx) - nx * CFG.CELL / 2 + nx * 0.03);
+      assert.equal(s.z, w.cellCenter(gz) - nz * CFG.CELL / 2 + nz * 0.03);
+    }
+  }
+  assert.ok(found > 100, `only ${found} wall spots found`);
+});
+
+test('findWallSpot is deterministic for a fixed rng state', () => {
+  const w = createWorld(42);
+  const a = [];
+  const b = [];
+  for (const out of [a, b]) {
+    const rng = mulberry32(5);
+    for (let i = 0; i < 40; i++) out.push(w.findWallSpot(rng, 300, -150, 8, 30));
+  }
+  assert.deepEqual(a, b);
+  assert.ok(a.some((s) => s !== null), 'expected at least one spot');
+});
+
+test('findWallSpot never returns a spot inside an avoid radius', () => {
+  const w = createWorld(42);
+  const rng = mulberry32(11);
+  const avoid = [{ x: 300, z: -150, r: 40 }];
+  for (let i = 0; i < 60; i++) {
+    const s = w.findWallSpot(rng, 300, -150, 8, 30, { avoid });
+    if (!s) continue;
+    assert.ok(Math.hypot(s.x - 300, s.z - (-150)) > 40, 'spot inside avoid radius');
+  }
+});

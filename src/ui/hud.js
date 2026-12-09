@@ -1,8 +1,12 @@
 // HUD de juego: vida, objeto, prompt, jugadores, temporizador, avisos del reloj.
 // Todo el DOM vive bajo #ui-root con prefijo jr-.
+import { CFG } from '../config.js';
+
 let hudEl = null;
 let refs = {};
 let flashTimer = 0;
+let piecesShown = null;
+let pulseTimer = 0;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -46,6 +50,7 @@ export function initHud() {
   refs.prompt = el('div', { id: 'jr-prompt', class: 'jr-prompt', hidden: '' });
   refs.players = el('ul', { id: 'jr-players', class: 'jr-players' });
   refs.timer = el('div', { id: 'jr-timer', class: 'jr-timer', text: '00:00' });
+  refs.pieces = el('div', { id: 'jr-pieces', class: 'jr-pieces', text: 'Piezas: 0/10', hidden: '' });
   refs.clock = el('div', { id: 'jr-clock', class: 'jr-clock', hidden: '' });
   refs.flash = el('div', { id: 'jr-flash', class: 'jr-flash' });
   refs.feed = el('div', { id: 'jr-feed', class: 'jr-feed' });
@@ -59,6 +64,7 @@ export function initHud() {
     refs.prompt,
     refs.players,
     refs.timer,
+    refs.pieces,
     refs.clock,
     refs.feed,
     refs.spectate,
@@ -124,8 +130,25 @@ export function setClockWarning(remainingMs) {
     return;
   }
   const secs = Math.max(0, remainingMs) / 1000;
-  refs.clock.textContent = `¡EL RELOJ TE HA VISTO! Aléjate 50 m — ${secs.toFixed(1)}`;
+  refs.clock.textContent = `¡EL RELOJ TE HA VISTO! Aléjate ${CFG.CLOCK.KILL_RADIUS} m — ${secs.toFixed(1)}`;
   refs.clock.hidden = false;
+}
+
+export function setPieces(got, total) {
+  ensure();
+  const n = Math.max(0, Math.floor(Number(got) || 0));
+  const t = Math.max(0, Math.floor(Number(total) || 0));
+  refs.pieces.textContent = `Piezas: ${n}/${t}`;
+  refs.pieces.hidden = false;
+  if (piecesShown !== null && n > piecesShown) {
+    refs.pieces.classList.remove('jr-pulse');
+    // Fuerza reflow para reiniciar la animacion.
+    void refs.pieces.offsetWidth;
+    refs.pieces.classList.add('jr-pulse');
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => refs.pieces.classList.remove('jr-pulse'), 700);
+  }
+  piecesShown = n;
 }
 
 export function flashDamage() {
