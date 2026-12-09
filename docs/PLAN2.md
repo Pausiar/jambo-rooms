@@ -458,7 +458,7 @@ Three new recipes:
 |---|---|
 | `chat` | `chat.addChatMessage(ev)` |
 | `entDeath` (chaser) | `effects.explosion` if the cause is `bond`. Feed `${byName} ha derribado al Godzilla` (cushion) or `El 007 de ${byName} ha derribado al Godzilla` (bond). |
-| `pieceCollected` | Add the index to `got`, feed `${name} ha recogido ${LIST[idx].name}`, and play `audio.play('whatsapp', {volume: 0})`. That call is a no-op; instead, reuse `'explosion'`? **No:** play nothing. A sound is optional. |
+| `pieceCollected` | Add the index to `got` and feed `${name} ha recogido ${LIST[idx].name}`. No sound. |
 | `win` | `screen = 'over'`, exit pointer lock, hide the prompt and crosshair, then `overlays.showVictory({timeMs, pieces: collected.map(c => ({name: LIST[c.idx].name, by: c.name})), isHost, onRestart: sendRestart})`. |
 | `gameOver` | Pass `got` and `total` through. |
 | `nutellaHit` | `overlays.showNutella(CFG.FOOT.OVERLAY_MS)` |
