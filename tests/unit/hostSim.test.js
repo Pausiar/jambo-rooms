@@ -277,11 +277,14 @@ test('pen fired at a player gives damage 10 and a targeted inkHit', () => {
 
 test('cushion explodes with no damage by default, and damages with AOE_DAMAGE', () => {
   // Default config: explosion, no damage.
+  // The owner stands far from the blast (about 9 m) so only the victim is in AoE.
   {
     const { sim, events } = makeSim();
-    sim.addPlayer('H');
+    const h = sim.addPlayer('H');
     const v = sim.addPlayer('V');
     sim.startRound();
+    h.x = -5;
+    h.z = -5;
     v.x = 1;
     v.z = 1;
     sim.proj.spawn({ kind: 'cushion', x: 2, y: 1, z: 1, vx: 0, vy: -5, vz: 0, ownerId: 'H' });
@@ -294,9 +297,11 @@ test('cushion explodes with no damage by default, and damages with AOE_DAMAGE', 
   {
     const cfg = { ...CFG, CUSHION: { ...CFG.CUSHION, AOE_DAMAGE: 20 } };
     const { sim, events } = makeSim({ cfg });
-    sim.addPlayer('H');
+    const h = sim.addPlayer('H');
     const v = sim.addPlayer('V');
     sim.startRound();
+    h.x = -5;
+    h.z = -5;
     v.x = 1;
     v.z = 1;
     sim.proj.spawn({ kind: 'cushion', x: 2, y: 1, z: 1, vx: 0, vy: -5, vz: 0, ownerId: 'H' });
