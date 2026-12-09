@@ -1,21 +1,512 @@
-/* STUB (P0): replaced by T13. All UI elements live under #ui-root and use the jr- id prefix. */
+/* UI de Jambo Rooms: look retro de pasillos infinitos, amarillo monoespaciado.
+   Todos los elementos viven bajo #ui-root y usan el prefijo jr-. */
+
+:root {
+  --jr-y: #f2d24a;
+  --jr-y2: #c9b458;
+  --jr-y3: #6b5f1a;
+  --jr-bg: #2b2712;
+  --jr-ink-dark: #100e05;
+  --jr-panel: rgba(33, 30, 12, 0.94);
+  --jr-red: #ff4b3a;
+  --jr-font: 'Courier New', Courier, 'Lucida Console', monospace;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 #ui-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--jr-font);
+  color: var(--jr-y);
+  text-shadow: 1px 1px 0 var(--jr-y3);
+  user-select: none;
+}
+
+/* Lineas de barrido muy suaves sobre toda la interfaz. */
+#ui-root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 3px, rgba(0, 0, 0, 0.09) 4px);
+  z-index: 50;
+}
+
+/* ---------- Pantallas completas (menu, lobby, fin de ronda, desconexion) ---------- */
+
+.jr-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(43, 39, 18, 0.9) 0%, rgba(12, 10, 3, 0.96) 100%);
+  pointer-events: auto;
+  z-index: 20;
+}
+
+.jr-panel {
+  box-sizing: border-box;
+  width: min(560px, 92vw);
+  padding: 26px 30px;
+  background: var(--jr-panel);
+  border: 3px solid var(--jr-y2);
+  box-shadow: inset 0 0 0 2px var(--jr-ink-dark), 0 0 0 2px var(--jr-y3), 0 12px 40px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jr-title {
+  margin: 0;
+  font-family: var(--jr-font);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-align: center;
+  color: var(--jr-y);
+  text-shadow: 3px 3px 0 var(--jr-y3), 0 0 18px rgba(242, 210, 74, 0.35);
+}
+
+.jr-subtitle {
+  margin: 0;
+  font-size: 15px;
+  text-align: center;
+  color: var(--jr-y2);
+}
+
+.jr-label {
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--jr-y2);
+}
+
+.jr-big {
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+  color: var(--jr-y);
+}
+
+.jr-small {
+  margin: 0;
+  font-size: 13px;
+  text-align: center;
+  color: var(--jr-y2);
+}
+
+.jr-status {
+  min-height: 1.2em;
+  font-size: 14px;
+  color: var(--jr-y2);
+  text-align: center;
+}
+
+.jr-status.jr-error,
+.jr-error {
+  color: var(--jr-red);
+}
+
+.jr-copy-msg {
+  min-height: 1.2em;
+  font-size: 13px;
+  color: var(--jr-y2);
+}
+
+.jr-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.jr-row .jr-input {
+  flex: 1 1 220px;
+}
+
+.jr-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 10px;
+  font-family: var(--jr-font);
+  font-size: 17px;
+  color: var(--jr-y);
+  background: var(--jr-ink-dark);
+  border: 2px solid var(--jr-y2);
+  outline: none;
+  pointer-events: auto;
+}
+
+.jr-input:focus {
+  border-color: var(--jr-y);
+  box-shadow: 0 0 0 2px var(--jr-y3);
+}
+
+.jr-btn {
+  flex: 1 1 auto;
+  padding: 10px 16px;
+  font-family: var(--jr-font);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--jr-y);
+  background: #3a3414;
+  border: 2px solid var(--jr-y2);
+  box-shadow: 3px 3px 0 var(--jr-ink-dark);
+  cursor: pointer;
+  pointer-events: auto;
+  text-shadow: 1px 1px 0 var(--jr-ink-dark);
+}
+
+.jr-btn:hover,
+.jr-btn:focus-visible {
+  background: var(--jr-y);
+  color: var(--jr-ink-dark);
+  text-shadow: none;
+  outline: none;
+}
+
+.jr-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--jr-ink-dark);
+}
+
+.jr-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 2px solid var(--jr-y3);
+  background: var(--jr-ink-dark);
+}
+
+.jr-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 15px;
+}
+
+.jr-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--jr-ink-dark);
+  background: var(--jr-y2);
+}
+
+.jr-hidden-copy {
+  position: fixed;
+  opacity: 0;
+  pointer-events: none;
+  left: -9999px;
+}
+
+/* ---------- HUD de juego ---------- */
+
+.jr-hud {
   position: fixed;
   inset: 0;
   pointer-events: none;
 }
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: #2b2712;
+.jr-health {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  width: 300px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  padding: 8px 10px;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y2);
+}
+
+.jr-bar-label {
+  letter-spacing: 1px;
+}
+
+.jr-bar {
+  flex: 1 1 auto;
+  height: 14px;
+  background: var(--jr-ink-dark);
+  border: 2px solid var(--jr-y3);
   overflow: hidden;
 }
 
-#game {
-  display: block;
+.jr-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--jr-y);
+  transition: width 0.2s linear, background-color 0.2s;
+}
+
+.jr-bar-fill.jr-low {
+  background: var(--jr-red);
+}
+
+.jr-bar-text {
+  min-width: 56px;
+  text-align: right;
+}
+
+.jr-item {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  max-width: 340px;
+  padding: 8px 12px;
+  font-size: 14px;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y2);
+}
+
+.jr-prompt {
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  font-size: 18px;
+  white-space: nowrap;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y);
+}
+
+.jr-players {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  min-width: 200px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y2);
+  font-size: 14px;
+}
+
+.jr-prow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+}
+
+.jr-prow.jr-self {
+  background: rgba(242, 210, 74, 0.14);
+}
+
+.jr-prow.jr-dead {
+  opacity: 0.45;
+}
+
+.jr-pname {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+
+.jr-php {
+  min-width: 34px;
+  text-align: right;
+}
+
+.jr-timer {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  padding: 4px 16px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y2);
+}
+
+.jr-clock {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  font-size: 24px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(150, 10, 0, 0.85);
+  border: 3px solid var(--jr-red);
+  text-shadow: 2px 2px 0 #000;
+  animation: jr-blink 0.5s steps(2, start) infinite;
+}
+
+.jr-feed {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.jr-feed-line {
+  padding: 3px 8px;
+  background: rgba(16, 14, 5, 0.75);
+  border-left: 3px solid var(--jr-y2);
+  transition: opacity 1s linear;
+}
+
+.jr-feed-line.jr-fade {
+  opacity: 0;
+}
+
+.jr-spectate {
+  position: absolute;
+  left: 50%;
+  bottom: 70px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  font-size: 15px;
+  background: var(--jr-panel);
+  border: 2px solid var(--jr-y2);
+  white-space: nowrap;
+}
+
+.jr-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -52%);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--jr-y);
+  text-shadow: 0 0 3px #000;
+}
+
+.jr-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 40, 20, 0) 35%, rgba(255, 40, 20, 0.6) 100%);
+}
+
+.jr-flash.jr-on {
+  animation: jr-flash 0.3s ease-out;
+}
+
+.jr-death {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.jr-death-cause {
+  font-size: 34px;
+  font-weight: 700;
+  color: var(--jr-red);
+  text-shadow: 3px 3px 0 #000;
+  white-space: nowrap;
+}
+
+.jr-death-hint {
+  margin-top: 8px;
+  font-size: 15px;
+  padding: 4px 10px;
+  background: var(--jr-panel);
+  white-space: nowrap;
+}
+
+/* ---------- Pausa / click para jugar ---------- */
+
+.jr-pause {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 18, 6, 0.55);
+  pointer-events: none;
+  z-index: 25;
+}
+
+.jr-pause-panel {
+  pointer-events: none;
+}
+
+.jr-pause-panel .jr-row,
+.jr-pause-panel .jr-copy-msg {
+  pointer-events: none;
+}
+
+.jr-pause-panel .jr-row .jr-btn,
+.jr-pause-panel .jr-row .jr-input {
+  pointer-events: auto;
+}
+
+/* ---------- Tinta ---------- */
+
+.jr-ink {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
+  display: none;
+  pointer-events: none;
+  z-index: 40;
+}
+
+@keyframes jr-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes jr-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .jr-title {
+    font-size: 28px;
+    letter-spacing: 3px;
+  }
+
+  .jr-health {
+    width: calc(100vw - 40px);
+    left: 20px;
+  }
+
+  .jr-players {
+    min-width: 150px;
+    font-size: 12px;
+  }
+
+  .jr-feed {
+    width: 200px;
+  }
 }
