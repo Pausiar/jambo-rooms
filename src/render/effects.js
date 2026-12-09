@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CFG } from '../config.js';
 import { buildPoopMesh } from './models.js';
 
-const EXPLOSION_URL = '/assets/img/cushion-explosion.webp';
+const EXPLOSION_URL = `${import.meta.env.BASE_URL}assets/img/cushion-explosion.webp`;
 const EXPLOSION_ASPECT_FALLBACK = 736 / 1419; // width / height of cushion-explosion.webp
 const EXPLOSION_SCALE_MIN = 0.5;
 const EXPLOSION_SCALE_MAX = 3.5;

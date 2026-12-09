@@ -14,10 +14,10 @@ import {
 // Units: 1 unit = 1 m, y up. Snapshot entities carry {id,k,x,y,z,ry,s}.
 
 const IMG = {
-  clock: '/assets/img/clock.webp',
-  ink: '/assets/img/ink-thrower.png',
-  chaser: '/assets/img/godzilla-chaser.webp',
-  dog: '/assets/img/dog.png',
+  clock: `${import.meta.env.BASE_URL}assets/img/clock.webp`,
+  ink: `${import.meta.env.BASE_URL}assets/img/ink-thrower.png`,
+  chaser: `${import.meta.env.BASE_URL}assets/img/godzilla-chaser.webp`,
+  dog: `${import.meta.env.BASE_URL}assets/img/dog.png`,
 };
 const BILLBOARD_H = { ink: 1.8, chaser: 2.8, dog: 0.7 };
 const NAME_TAG_Y = 2.1;

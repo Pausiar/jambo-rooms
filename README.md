@@ -55,4 +55,4 @@ Lista de comprobación manual para dos equipos:
 
 ## Despliegue
 
-`vercel.json` configura Vercel para ejecutar `npm run build` y publicar `dist/`.
+El despliegue en GitHub Pages lo hace `.github/workflows/pages.yml` (al hacer push a `main`), compilando con `BASE_PATH=/jambo-rooms/`. Hay que activar Pages en Settings → Pages → Source: GitHub Actions.
