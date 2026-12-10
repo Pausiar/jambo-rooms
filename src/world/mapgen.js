@@ -101,7 +101,7 @@ export function createWorld(seed, cfg = CFG) {
         const gx = g0x + i;
         const gz = g0z + j;
         if (isSolidCell(gx, gz)) {
-          solids.push({ gx, gz, k: cellKind(gx, gz) });
+          solids.push(inSchool ? { gx, gz, k: cellKind(gx, gz) } : { gx, gz, k: KIND.WALL });
           continue;
         }
         if (mod(gx, 3) === 1 && mod(gz, 3) === 1) {

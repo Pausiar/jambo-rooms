@@ -56,23 +56,18 @@ export function createSchool(seed, cfg = CFG) {
   const REGION_CELLS = Math.round(SCHOOL_REGION_M / CELL);
   if (REGION_CELLS % P !== 0) throw new Error('school: region must be a multiple of the room block');
 
-  const regionCache = new Map();
   const layoutCache = new Map();
+  const key2 = (a, b) => (a + 0x8000) * 0x10000 + (b + 0x8000); // numeric key, |a|,|b| < 32768
 
   // ---- regions ---------------------------------------------------------
 
   function isSchoolRegion(rx, rz) {
-    const key = rx + ',' + rz;
-    const hit = regionCache.get(key);
-    if (hit !== undefined) return hit;
     const x0 = rx * SCHOOL_REGION_M, x1 = x0 + SCHOOL_REGION_M;
     const z0 = rz * SCHOOL_REGION_M, z1 = z0 + SCHOOL_REGION_M;
     const dx = x0 > 0 ? x0 : x1 < 0 ? -x1 : 0;
     const dz = z0 > 0 ? z0 : z1 < 0 ? -z1 : 0;
-    let v = false;
-    if (Math.hypot(dx, dz) > SCHOOL_NEAR_ORIGIN_M) v = rand01(seed, rx, rz, S_REGION) < SCHOOL_PROB;
-    regionCache.set(key, v);
-    return v;
+    if (Math.hypot(dx, dz) <= SCHOOL_NEAR_ORIGIN_M) return false;
+    return rand01(seed, rx, rz, S_REGION) < SCHOOL_PROB;
   }
 
   const regionOfCell = (g) => Math.floor(g / REGION_CELLS);
@@ -256,7 +251,7 @@ export function createSchool(seed, cfg = CFG) {
   }
 
   function layoutAt(bx, bz) {
-    const key = bx + ',' + bz;
+    const key = key2(bx, bz);
     const hit = layoutCache.get(key);
     if (hit) return hit;
     const layout = buildLayout(bx, bz);
