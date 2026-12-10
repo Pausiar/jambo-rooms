@@ -33,7 +33,11 @@ function fakeModule(kind, opts = {}) {
 }
 
 // The fake dog does what the real one does: bark sfx plus a poop behind it.
+// foot/wallchar/bond/rabbit are inert fakes so the existing timelines are not
+// disturbed by the new director schedules.
 function fakeEntities() {
+  const bond = fakeModule('bond');
+  bond.dismiss = () => {};
   return {
     clock: fakeModule('clock'),
     chaser: fakeModule('chaser'),
@@ -45,6 +49,10 @@ function fakeEntities() {
         ctx.addPoop(ent.x, ent.z);
       },
     }),
+    foot: fakeModule('foot'),
+    wallchar: fakeModule('wallchar'),
+    bond,
+    rabbit: fakeModule('rabbit'),
   };
 }
 

@@ -52,6 +52,8 @@ export function createProjectileSystem(ctx) {
   const SUB = cfg.PROJ.SUBSTEP_M;
   const LIFE = cfg.PROJ.MAX_LIFE_MS;
   const GRACE = cfg.PROJ.OWNER_GRACE_MS;
+  const CHASER_R = cfg.CHASER.HIT_RADIUS;
+  const CHASER_H = cfg.CHASER.HIT_HEIGHT;
 
   const list = new Map(); // id -> projectile
 
@@ -73,8 +75,9 @@ export function createProjectileSystem(ctx) {
     return proj;
   }
 
-  // Cushion AoE: damage and/or knockback for alive players within AOE_RADIUS.
-  function explode(x, z) {
+  // Cushion AoE: damage and/or knockback for alive players within AOE_RADIUS,
+  // and a kill for chasers within AOE_RADIUS + the chaser's hit radius.
+  function explode(x, z, ownerId) {
     const R = cfg.CUSHION.AOE_RADIUS;
     for (const p of ctx.alivePlayers()) {
       const d = dist2D(x, z, p.x, p.z);
@@ -86,6 +89,12 @@ export function createProjectileSystem(ctx) {
         const mag = cfg.CUSHION.AOE_KNOCKBACK * (1 - d / R);
         ctx.emit({ e: EV.IMPULSE, vx: r2(dirX * mag), vz: r2(dirZ * mag) }, p.id);
       }
+    }
+    const reach = R + cfg.CHASER.HIT_RADIUS;
+    for (const c of ctx.entsOfKind('chaser')) {
+      if (c.s === 'leave') continue;
+      if (dist2D(x, z, c.x, c.z) > reach) continue;
+      ctx.killEntity(c.id, { cause: 'cushion', by: ownerId });
     }
   }
 
@@ -110,11 +119,12 @@ export function createProjectileSystem(ctx) {
         ctx.emit({ e: EV.INK_HIT, pid: hit.player.id }, hit.player.id);
       }
     } else if (proj.kind === 'cushion') {
-      const pt = hit.player
-        ? { x: ox + dx * hit.s, y: oy + dy * hit.s, z: oz + dz * hit.s }
-        : { x: hit.wall.x, y: hit.wall.y, z: hit.wall.z };
+      const pt = hit.wall
+        ? { x: hit.wall.x, y: hit.wall.y, z: hit.wall.z }
+        : { x: ox + dx * hit.s, y: oy + dy * hit.s, z: oz + dz * hit.s };
       ctx.emit({ e: EV.EXPLOSION, x: r2(pt.x), y: r2(pt.y), z: r2(pt.z) });
-      explode(pt.x, pt.z);
+      if (hit.chaser) ctx.killEntity(hit.chaser.id, { cause: 'cushion', by: proj.ownerId });
+      explode(pt.x, pt.z, proj.ownerId);
     }
     // Other kinds are simply removed on impact.
   }
@@ -123,14 +133,24 @@ export function createProjectileSystem(ctx) {
   function resolveSegment(proj, ox, oy, oz, dx, dy, dz, L) {
     const wall = ctx.world.raycast(ox, oy, oz, dx, dy, dz, L);
     let best = null;
-    if (wall.hit) best = { t: wall.dist, player: null, s: 0, wall };
+    if (wall.hit) best = { t: wall.dist, player: null, chaser: null, s: 0, wall };
     for (const p of ctx.players.values()) {
       if (!p.alive) continue;
       if (p.id === proj.ownerId && proj.age < GRACE) continue;
       const s = segmentPlayerEntry(ox, oy, oz, dx, dy, dz, p.x, p.z, HIT_R, HIT_H);
       if (s === null) continue;
       const t = s * L;
-      if (!best || t < best.t) best = { t, player: p, s, wall: null };
+      if (!best || t < best.t) best = { t, player: p, chaser: null, s, wall: null };
+    }
+    // Only cushions hit chasers; pens pass through them.
+    if (proj.kind === 'cushion') {
+      for (const c of ctx.entsOfKind('chaser')) {
+        if (c.s === 'leave') continue;
+        const s = segmentPlayerEntry(ox, oy, oz, dx, dy, dz, c.x, c.z, CHASER_R, CHASER_H);
+        if (s === null) continue;
+        const t = s * L;
+        if (!best || t < best.t) best = { t, player: null, chaser: c, s, wall: null };
+      }
     }
     if (!best) return false;
     onHit(proj, best, ox, oy, oz, dx, dy, dz);
