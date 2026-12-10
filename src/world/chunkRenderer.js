@@ -3,6 +3,7 @@ import { CFG } from '../config.js';
 import { buildCableModel } from '../render/models.js';
 import { lightZone } from './zones.js';
 import { makeWallpaperTexture, makeCarpetTexture, makeCeilingTexture } from './textures.js';
+import { createSchoolKit, buildSchoolProps } from '../render/schoolMaterials.js';
 
 // Client-side chunk renderer: walls (instanced boxes), floor and ceiling planes,
 // ceiling light panels (instanced), hanging cables, and a small pool of
@@ -73,7 +74,10 @@ export function createChunkRenderer(scene, world, tex) {
   const floorMat = new THREE.MeshLambertMaterial({ map: carpetTex });
   const ceilMat = new THREE.MeshLambertMaterial({ map: ceilTex });
   const panelMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const sharedMats = new Set([wallMat, floorMat, ceilMat, panelMat]);
+  // Instituto look (school chunks only). Its materials are shared; its textures and geometries
+  // are disposed with the renderer.
+  const kit = createSchoolKit();
+  const sharedMats = new Set([wallMat, floorMat, ceilMat, panelMat, ...kit.materials]);
 
   const pool = [];
   for (let i = 0; i < CFG.LIGHT_POOL; i++) {
@@ -91,7 +95,7 @@ export function createChunkRenderer(scene, world, tex) {
 
   function disposeObject(o) {
     if (o.isInstancedMesh) o.dispose();
-    if (o.geometry) o.geometry.dispose();
+    if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose(); // kit geometries are shared
     const m = o.material;
     if (m && !sharedMats.has(m)) m.dispose();
   }
@@ -103,29 +107,31 @@ export function createChunkRenderer(scene, world, tex) {
     const group = new THREE.Group();
     group.name = 'chunk_' + cx + '_' + cz;
     const ch = { cx, cz, key: keyOf(cx, cz), group, lights: [], panels: null, cables: [] };
+    const school = !!data.school;
 
     // Floor and ceiling planes.
     const floorGeo = new THREE.PlaneGeometry(CHUNK_W, CHUNK_W);
     floorGeo.rotateX(-Math.PI / 2);
     floorGeo.translate(ox + CHUNK_W / 2, 0, oz + CHUNK_W / 2);
     scaleUV(floorGeo, UV_REPEAT);
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const floor = new THREE.Mesh(floorGeo, school ? kit.floorMat : floorMat);
     floor.name = 'floor';
 
     const ceilGeo = new THREE.PlaneGeometry(CHUNK_W, CHUNK_W);
     ceilGeo.rotateX(Math.PI / 2);
     ceilGeo.translate(ox + CHUNK_W / 2, WALL_H, oz + CHUNK_W / 2);
     scaleUV(ceilGeo, UV_REPEAT);
-    const ceil = new THREE.Mesh(ceilGeo, ceilMat);
+    const ceil = new THREE.Mesh(ceilGeo, school ? kit.ceilMat : ceilMat);
     ceil.name = 'ceiling';
     group.add(floor, ceil);
 
-    // Walls: one instanced box per solid cell.
-    if (data.solids.length > 0) {
+    // Walls: one instanced box per solid wall cell (school desks, teacher desks and lockers are props).
+    const wallCells = data.solids.filter((s) => s.k === undefined || s.k === 1);
+    if (wallCells.length > 0) {
       const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
-      const walls = new THREE.InstancedMesh(wallGeo, wallMat, data.solids.length);
+      const walls = new THREE.InstancedMesh(wallGeo, school ? kit.wallMat : wallMat, wallCells.length);
       walls.name = 'walls';
-      data.solids.forEach((s, i) => {
+      wallCells.forEach((s, i) => {
         tmpMatrix.makeTranslation(
           world.cellCenter(s.gx), WALL_H / 2, world.cellCenter(s.gz),
         );
@@ -157,6 +163,11 @@ export function createChunkRenderer(scene, world, tex) {
       panels.instanceColor.needsUpdate = true;
       ch.panels = panels;
       group.add(panels);
+    }
+
+    // School furniture (instanced per prop type).
+    if (school) {
+      for (const obj of buildSchoolProps(data.props, kit)) group.add(obj);
     }
 
     // Hanging cables.
@@ -352,6 +363,7 @@ export function createChunkRenderer(scene, world, tex) {
     for (const slot of pool) scene.remove(slot.light);
     pool.length = 0;
     for (const m of sharedMats) m.dispose();
+    kit.dispose();
     for (const t of ownTextures) t.dispose();
     disposed = true;
   }

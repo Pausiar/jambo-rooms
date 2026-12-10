@@ -22,6 +22,7 @@ import {
 } from './models.js';
 import { getHaloTexture } from './effects.js';
 import { createMobView, MOB_VIEW_KINDS } from './mobViews.js';
+import { buildGtaCharacter, animateGtaCharacter, setGtaDowned } from './gtaCharacter.js';
 
 // Client-side views for enemies, the dog, remote players, pickups and projectiles.
 // Units: 1 unit = 1 m, y up. Snapshot entities carry {id,k,x,y,z,ry,s}.
@@ -398,7 +399,9 @@ export function createEntityViews(scene, tex) {
   function createPlayer(p) {
     const root = new THREE.Group();
     root.name = 'player:' + p.id;
-    const avatar = buildPlayerAvatar(p.color ?? '#ffffff', (Number.isInteger(p.fc) ? p.fc % FACE_COUNT : faceIndexFor(p.id)));
+    const faceIdx = Number.isInteger(p.fc) ? p.fc % FACE_COUNT : faceIndexFor(p.id);
+    const gta = p.dm === 1;
+    const avatar = gta ? buildGtaCharacter(p.color ?? '#ffffff', faceIdx) : buildPlayerAvatar(p.color ?? '#ffffff', faceIdx);
     const tag = buildNameTag(p.name ?? '', p.color ?? '#ffffff');
     tag.position.set(0, NAME_TAG_Y, 0);
     root.add(avatar, tag);
@@ -429,11 +432,11 @@ export function createEntityViews(scene, tex) {
     }
     wrap.visible = false;
     root.add(wrap);
-    return { key: playerKey(p), root, avatar, tag, beam, wrap, dm: true, prev: null, speed: 0 };
+    return { key: playerKey(p), root, avatar, tag, beam, wrap, gta, dm: true, prev: null, speed: 0 };
   }
 
   function playerKey(p) {
-    return (p.name ?? '') + '|' + (p.color ?? '#ffffff') + '|' + (p.fc ?? '');
+    return (p.name ?? '') + '|' + (p.color ?? '#ffffff') + '|' + (p.fc ?? '') + '|' + (p.dm === 1 ? 'g' : 'r');
   }
 
   // Smoothed horizontal speed from frame-to-frame movement. dt=0 keeps the last value.
@@ -569,14 +572,16 @@ export function createEntityViews(scene, tex) {
       entry.root.rotation.y = p.yaw ?? 0;
       // Dead players stay on the floor (so a teammate with a Monster can find and revive them).
       entry.root.visible = p.hd !== 1; // hidden inside a locker: not visible at all
-      setDowned(entry.avatar, p.alive === false);
+      if (entry.gta) setGtaDowned(entry.avatar, p.alive === false);
+      else setDowned(entry.avatar, p.alive === false);
       entry.root.rotation.y = p.alive === false ? (p.yaw ?? 0) : (p.yaw ?? 0);
-      setBurka(entry.avatar, p.alive !== false && p.vl === 1);
+      if (!entry.gta) setBurka(entry.avatar, p.alive !== false && p.vl === 1);
       entry.wrap.visible = p.wr === 1;
       entry.beam.visible = p.alive !== false && p.tl === 2;
       entry.beam.rotation.x = p.pitch ?? 0;
       trackPlayerSpeed(entry, p.x, p.z, step);
-      animateAvatar(entry.avatar, entry.speed, step, timeSec);
+      if (entry.gta) animateGtaCharacter(entry.avatar, entry.speed, step, timeSec);
+      else animateAvatar(entry.avatar, entry.speed, step, timeSec);
     }
     sweep(players, seenPlayers);
 

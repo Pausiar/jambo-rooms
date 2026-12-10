@@ -8,6 +8,9 @@ import { createEffects } from '../render/effects.js';
 import { createChunkRenderer } from '../world/chunkRenderer.js';
 import * as tex from '../world/textures.js';
 import { createWorld } from '../world/mapgen.js';
+import { createLlosaWorld } from '../world/llosaWorld.js';
+import { createLlosaRenderer } from '../render/llosaRenderer.js';
+import { createThirdPersonCamera } from '../player/thirdPerson.js';
 import { computePieces, piecesNear } from '../world/pieces.js';
 import { createController } from '../player/controller.js';
 import { createSpectator } from '../player/spectator.js';
@@ -71,6 +74,38 @@ export function createClientGame({
   const camera = rend.camera;
   const input = createInput(canvas, { testMode });
   let torchOn = false;
+  // La Llosa dimension (GTA 3 style, third person).
+  let dimLlosa = false;
+  let dimLockUntil = 0;
+  let llosaWorld = null;
+  let llosaR = null;
+  const chase = createThirdPersonCamera();
+  const LLOSA_PROMPTS = { lever: 'Pulsa E para tirar de la palanca', cert: 'Pulsa E para coger el certificado de prácticas' };
+
+  // Switches the local player between the backrooms and La Llosa.
+  function switchDim(toLlosa, x, z, yaw) {
+    if (toLlosa === dimLlosa) return;
+    dimLlosa = toLlosa;
+    torchOn = false;
+    if (toLlosa) {
+      llosaWorld ??= createLlosaWorld(CFG);
+      llosaR ??= createLlosaRenderer(scene, llosaWorld.info);
+      llosaR.setActive(true, rend);
+      chunks?.setActive?.(false);
+      controller = createController(llosaWorld, CFG);
+      camera.far = 700;
+      camera.updateProjectionMatrix();
+    } else {
+      llosaR?.setActive(false, rend);
+      chunks?.setActive?.(true);
+      controller = createController(world, CFG);
+      camera.far = CFG.FOG_FAR + 60;
+      camera.updateProjectionMatrix();
+    }
+    controller.teleport(x ?? 0, z ?? 0, yaw ?? 0);
+    chase.reset();
+    dimLockUntil = performance.now() + 800;
+  }
   const audio = createAudioManager();
   const entityAudio = createEntityAudio(audio, CFG);
   const entityViews = createEntityViews(scene, tex);
@@ -393,6 +428,12 @@ export function createClientGame({
             : `El reloj ha despertado: ${nameOf(ev.pid)} tiene que correr`,
         );
         break;
+      case 'dimension':
+        if (ev.pid === localId) {
+          switchDim(ev.dim === 'llosa', ev.x, ev.z, ev.yaw);
+          hud.feed(ev.dim === 'llosa' ? 'Estás en La Llosa. Sigue las señales hasta el Ayuntamiento' : 'De vuelta en las backrooms');
+        }
+        break;
       case 'laughMiss':
         hud.feed(`-${ev.hp} de vida por no reírte (R)`);
         break;
@@ -403,6 +444,7 @@ export function createClientGame({
         hud.feed(`Jaume ha enrollado a ${ev.name ?? nameOf(ev.pid)} con un cable RJ45`);
         break;
       case 'lever':
+        llosaR?.setLeverPulled(true);
         hud.feed(`${ev.name ?? nameOf(ev.pid)} ha tirado de la palanca: Jaume enrolla a todos`);
         break;
       case 'certificate':
@@ -519,14 +561,18 @@ export function createClientGame({
     const alive = screen === 'game' && session.roundState === 'playing' && !localDead && (me ? me.alive : true);
     const canPlay = alive && (testMode || input.isLocked());
     const hiddenMe = alive && me?.hd === 1;
-    const others = view.players.filter((p) => p.id !== localId);
+    // Dimension sync (the snapshot is the truth; events switch early, so ignore stale snapshots briefly).
+    if (me && (me.dm === 1) !== dimLlosa && performance.now() > dimLockUntil) switchDim(me.dm === 1, me.x, me.z, me.yaw);
+    const entsHere = view.ents.filter((e) => (e.d === 1) === dimLlosa);
+    const playersHere = view.players.filter((p) => (p.dm === 1) === dimLlosa);
+    const others = playersHere.filter((p) => p.id !== localId);
 
     // Flashlight: F toggles it while the player owns one.
     const hasTorch = alive && (me?.tl ?? 0) >= 1;
     if (!hasTorch) torchOn = false;
     else if (canPlay && input.consumePressed('KeyF')) torchOn = !torchOn;
     if (alive && canPlay && !hiddenMe && input.consumePressed('KeyR')) session.sendLaugh();
-    rend.torch.intensity = hasTorch && torchOn && !hiddenMe ? 24 : 0;
+    rend.torch.intensity = hasTorch && torchOn && !hiddenMe && !dimLlosa ? 24 : 0;
 
     if (alive) {
       if (canPlay && !hiddenMe) {
@@ -542,7 +588,8 @@ export function createClientGame({
       } else {
         input.consumeMouseDelta();
       }
-      controller.applyToCamera(camera);
+      if (dimLlosa) chase.update(dt, controller.state, camera, llosaWorld);
+      else controller.applyToCamera(camera);
     } else {
       // Dead, between rounds, or the round is over: the spectator camera takes over.
       spectator.update(dt, input, others, camera);
@@ -565,8 +612,27 @@ export function createClientGame({
     if (canPlay && hiddenMe) {
       // Inside a locker: the only action is getting out.
       prompt = 'Pulsa E para salir';
-      const mine = view.ents.find((x) => x.k === 'locker' && x.o === localId);
+      const mine = entsHere.find((x) => x.k === 'locker' && x.o === localId);
       if (mine && pressE) session.sendInteract(mine.id);
+    } else if (canPlay && dimLlosa) {
+      // La Llosa: no aiming, just the closest thing within reach.
+      const c = controller.state;
+      const near = (x, z, r) => Math.hypot(x - c.x, z - c.z) <= r;
+      const info = llosaWorld.info;
+      let t = null;
+      if (near(info.lever.x, info.lever.z, 3.6)) t = { id: 'lever', prompt: LLOSA_PROMPTS.lever };
+      else if (near(info.certificate.x, info.certificate.z, 3.4)) t = { id: 'cert', prompt: LLOSA_PROMPTS.cert };
+      else {
+        for (const e of entsHere) {
+          if (e.s !== 'idle' || !near(e.x, e.z, 3)) continue;
+          if (e.k === 'fuet') t = { id: e.id, prompt: 'Pulsa E para comer el fuet' };
+          else if (e.k === 'pepinillos') t = { id: e.id, prompt: 'Pulsa E para coger los pepinillos radiactivos' };
+          else if (e.k === 'rabbit') t = { id: e.id, prompt: 'Pulsa E' };
+          if (t) break;
+        }
+      }
+      prompt = t ? t.prompt : null;
+      if (t && pressE) session.sendInteract(t.id);
     } else if (canPlay) {
       const eye = controller.getEye();
       const fwd = controller.getForward();
@@ -574,18 +640,18 @@ export function createClientGame({
         eye,
         forward: fwd,
         cables: chunks ? chunks.getLoadedCables() : [],
-        dogs: view.ents,
-        wallchars: view.ents.filter((e) => e.k === 'wallchar'),
+        dogs: entsHere,
+        wallchars: entsHere.filter((e) => e.k === 'wallchar'),
         pieces: uncollected,
-        rabbits: view.ents.filter((e) => e.k === 'rabbit' && e.s === 'idle'),
-        vendings: view.ents.filter((e) => e.k === 'vending'),
-        breads: view.ents.filter((e) => e.k === 'bread'),
-        clocks: view.ents.filter((e) => e.k === 'clock' && e.s === 'idle'),
-        radas: view.ents.filter((e) => e.k === 'rada'),
-        monsters: view.ents.filter((e) => e.k === 'monster'),
-        torches: view.ents.filter((e) => e.k === 'torch'),
-        pickups: view.ents.filter((e) => e.k === 'fuet' || e.k === 'pepinillos'),
-        lockers: view.ents.filter((e) => e.k === 'locker'),
+        rabbits: entsHere.filter((e) => e.k === 'rabbit' && e.s === 'idle'),
+        vendings: entsHere.filter((e) => e.k === 'vending'),
+        breads: entsHere.filter((e) => e.k === 'bread'),
+        clocks: entsHere.filter((e) => e.k === 'clock' && e.s === 'idle'),
+        radas: entsHere.filter((e) => e.k === 'rada'),
+        monsters: entsHere.filter((e) => e.k === 'monster'),
+        torches: entsHere.filter((e) => e.k === 'torch'),
+        pickups: entsHere.filter((e) => e.k === 'fuet' || e.k === 'pepinillos'),
+        lockers: entsHere.filter((e) => e.k === 'locker'),
         corpses: namedPlayers(others).filter((q) => q.alive === false),
         hasMonster: me?.mn === 1,
         points: me?.pt ?? 0,
@@ -602,28 +668,33 @@ export function createClientGame({
     // World entities and effects.
     entityViews.sync(
       {
-        players: namedPlayers(view.players),
-        ents: view.ents,
-        projs: view.projs,
-        pieces: uncollected,
-        localId,
+        players: namedPlayers(
+          dimLlosa
+            ? playersHere.map((p) => (p.id === localId && alive ? { ...p, x: controller.state.x, z: controller.state.z, yaw: controller.state.yaw } : p))
+            : playersHere,
+        ),
+        ents: entsHere,
+        projs: dimLlosa ? [] : view.projs,
+        pieces: dimLlosa ? [] : uncollected,
+        localId: dimLlosa ? null : localId,
       },
       camera,
       dt,
     );
     // Spectators (dead / between rounds) see much farther than players.
-    const spectating = !alive;
+    const spectating = !alive && !dimLlosa;
     const far = spectating ? CFG.SPECTATOR_FOG_FAR : CFG.FOG_FAR;
-    rend.ambient.intensity = spectating ? CFG.SPECTATOR_AMBIENT : CFG.AMBIENT;
-    if (scene.fog && scene.fog.far !== far) {
+    if (!dimLlosa) rend.ambient.intensity = spectating ? CFG.SPECTATOR_AMBIENT : CFG.AMBIENT;
+    if (!dimLlosa && scene.fog && scene.fog.far !== far) {
       scene.fog.far = far;
       scene.fog.near = spectating ? CFG.SPECTATOR_FOG_NEAR : CFG.FOG_NEAR;
       camera.far = far + 60;
       camera.updateProjectionMatrix();
     }
-    chunks.update(camera.position.x, camera.position.z, dt, tSec, spectating ? CFG.SPECTATOR_RADIUS_CHUNKS : undefined);
+    if (dimLlosa) llosaR?.update(dt, tSec);
+    else chunks.update(camera.position.x, camera.position.z, dt, tSec, spectating ? CFG.SPECTATOR_RADIUS_CHUNKS : undefined);
     effects.update(dt, camera);
-    entityAudio.sync(view.ents, null, dt);
+    entityAudio.sync(entsHere, null, dt);
     const fwdCam = forwardFromYawPitch(camera.rotation.y, camera.rotation.x);
     audio.setListener(
       { x: camera.position.x, y: camera.position.y, z: camera.position.z },
@@ -640,7 +711,7 @@ export function createClientGame({
         }
         if (me.pk > 0) notices.push({ text: `Pepinillos radiactivos: aguanta ${me.pk} s`, tone: 'green' });
         if (me.dm === 1) notices.push({ text: 'La Llosa: llega al Ayuntamiento y coge el certificado de prácticas' });
-        const jau = view.ents.find((e) => e.k === 'jaume');
+        const jau = entsHere.find((e) => e.k === 'jaume');
         if (jau) notices.push({ text: jau.s === 'wait' ? `Jaume sale en ${jau.w ?? 0} s…` : '¡Jaume te persigue! Corre', tone: 'red' });
       }
       hud.setNotices(notices);
@@ -650,7 +721,7 @@ export function createClientGame({
       once('monster', alive && me?.mn === 1, (v) => hud.setMonster(v));
       once('hidden', hiddenMe, (v) => hud.setHidden(v));
       once('prompt', prompt, (v) => hud.setPrompt(v));
-      once('cross', canPlay, (v) => hud.setCrosshair(v));
+      once('cross', canPlay && !dimLlosa, (v) => hud.setCrosshair(v));
       once('pieces', gotSet.size, (n) => hud.setPieces(n, pieces.length));
 
       const list = namedPlayers(view.players).map((p) => ({

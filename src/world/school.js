@@ -123,8 +123,13 @@ export function createSchool(seed, cfg = CFG) {
       { s: 2, vertical: false, line: (bz + 1) * P, seg: bx },
       { s: 3, vertical: true, line: bx * P, seg: bz },
     ];
+    // Only borders owned by this school region get school doors. A border on a region edge
+    // belongs to the neighbouring cells' region and keeps the legacy wall rule; west and north
+    // borders always belong to this block, so every classroom has at least two doors.
+    const borderCell = [[bx * P + 1, bz * P], [(bx + 1) * P, bz * P + 1], [bx * P + 1, (bz + 1) * P], [bx * P, bz * P + 1]];
     const E = new Set();
     for (const sd of sides) {
+      if (!isSchoolCell(...borderCell[sd.s])) continue;
       const [a0, a1] = doorRange(sd.vertical, sd.line, sd.seg);
       layout.doors.push({ side: sd.s, a0, a1 });
       for (let a = a0; a <= a1; a++) {
@@ -210,12 +215,12 @@ export function createSchool(seed, cfg = CFG) {
 
     // Board: centred on the back wall, in a cell of that wall that is not a door.
     const backRange = layout.doors.find((d) => d.side === back);
-    let boardA = 3;
     const boardOrder = [3, 2, 4, 1, 5];
     const bStart = Math.floor(rand01(seed, bx, bz, S_BOARD) * boardOrder.length);
+    let boardA = boardOrder[bStart];
     for (let i = 0; i < boardOrder.length; i++) {
       const a = boardOrder[(bStart + i) % boardOrder.length];
-      if (!(a >= backRange.a0 && a <= backRange.a1)) { boardA = a; break; }
+      if (!backRange || !(a >= backRange.a0 && a <= backRange.a1)) { boardA = a; break; }
     }
     const [bu, bv] = frameCell(boardA, 5);
     const [bcx, bcz] = cellCentre(bu, bv);

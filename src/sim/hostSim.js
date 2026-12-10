@@ -11,6 +11,7 @@ import { clamp, dist2D, normalize, forwardFromYawPitch } from '../util/math.js';
 import { EV, MSG, r2, sanitizeChat } from '../net/protocol.js';
 import { createDirector } from './director.js';
 import * as levels from './levels.js';
+import { createLlosaWorld } from '../world/llosaWorld.js';
 import { createProjectileSystem } from './projectiles.js';
 import * as clockMod from './entities/clock.js';
 import * as chaserMod from './entities/chaser.js';
@@ -45,7 +46,7 @@ export class HostSim {
     now = () => performance.now(),
     rng = null,
     entityModules = null,
-    llosaFactory = null,
+    llosaFactory = (c) => createLlosaWorld(c),
   } = {}) {
     this.cfg = cfg;
     this.now = now;
