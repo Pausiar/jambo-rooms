@@ -48,6 +48,45 @@ export function createDirector(ctx) {
     radaAcc = 0;
     monsterAcc = 0;
     lockerAcc = 0;
+    anchors.clear();
+    travelCoolMs = 0;
+  }
+
+  // Only entities near a living player count against the caps, so walking far
+  // away from old spawns lets new things appear around you.
+  const NEAR_M = cfg.SPAWN_NEAR_M ?? 70;
+  function nearOf(kind) {
+    const list = ctx.entsOfKind(kind);
+    if (list.length === 0) return list;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return list;
+    return list.filter((e) => alive.some((p) => dist2D(e.x, e.z, p.x, p.z) <= NEAR_M));
+  }
+
+  // Travel trigger: when a living player gets TRAVEL_M away from their anchor, run
+  // one extra round of the cheap spawn checks (each still honours caps/chances).
+  const anchors = new Map();
+  let travelCoolMs = 0;
+  function travelRound(dtMs) {
+    travelCoolMs = Math.max(0, travelCoolMs - dtMs);
+    const TRAVEL_M = cfg.SPAWN_TRAVEL_M ?? 35;
+    let moved = false;
+    for (const p of ctx.alivePlayers()) {
+      const a = anchors.get(p.id);
+      if (!a) { anchors.set(p.id, { x: p.x, z: p.z }); continue; }
+      if (dist2D(a.x, a.z, p.x, p.z) >= TRAVEL_M) { a.x = p.x; a.z = p.z; moved = true; }
+    }
+    if (!moved || travelCoolMs > 0) return;
+    travelCoolMs = 4000;
+    spawnClock();
+    spawnDog();
+    spawnWallchar();
+    spawnVending();
+    spawnBread();
+    spawnLocker();
+    spawnRada();
+    spawnMonster();
+    spawnRabbit();
   }
 
   const randBetween = (a, b) => a + ctx.rng() * (b - a);
@@ -56,7 +95,7 @@ export function createDirector(ctx) {
   const faceYaw = (fx, fz, tx, tz) => Math.atan2(tx - fx, tz - fz);
 
   function spawnClock() {
-    const clocks = ctx.entsOfKind('clock');
+    const clocks = nearOf('clock');
     if (clocks.length >= cfg.CLOCK.MAX) return;
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
@@ -72,7 +111,7 @@ export function createDirector(ctx) {
   }
 
   function spawnDog() {
-    const dogs = ctx.entsOfKind('dog');
+    const dogs = nearOf('dog');
     if (dogs.length >= cfg.DOG.MAX) return;
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
@@ -198,7 +237,7 @@ export function createDirector(ctx) {
 
   function spawnWallchar() {
     const W = cfg.WALLCHAR;
-    const wallchars = ctx.entsOfKind('wallchar');
+    const wallchars = nearOf('wallchar');
     if (wallchars.length >= W.MAX) return;
     if (ctx.rng() >= W.SPAWN_CHANCE) return;
     const alive = ctx.alivePlayers();
@@ -217,7 +256,7 @@ export function createDirector(ctx) {
   // draw, so a full level draws nothing (PLAN3 B.4).
   function spawnVending() {
     const V = cfg.VENDING;
-    const vendings = ctx.entsOfKind('vending');
+    const vendings = nearOf('vending');
     if (vendings.length >= V.MAX) return;
     if (ctx.rng() >= V.SPAWN_CHANCE) return;
     const alive = ctx.alivePlayers();
@@ -235,7 +274,7 @@ export function createDirector(ctx) {
   // Bread on the floor, at most one per check. Cap check before any rng draw.
   function spawnBread() {
     const B = cfg.BREAD;
-    const breads = ctx.entsOfKind('bread');
+    const breads = nearOf('bread');
     if (breads.length >= B.MAX) return;
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
@@ -249,7 +288,7 @@ export function createDirector(ctx) {
   // Radar pickup: at most MAX at once, cap check before any rng draw.
   function spawnRada() {
     const R = cfg.RADA;
-    if (ctx.entsOfKind('rada').length >= R.MAX) return;
+    if (nearOf('rada').length >= R.MAX) return;
     if (ctx.rng() >= R.SPAWN_CHANCE) return;
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
@@ -261,7 +300,7 @@ export function createDirector(ctx) {
   // Monster Mango Loco pickup. Likelier while somebody is down. Cap check before any rng draw.
   function spawnMonster() {
     const M = cfg.MONSTER;
-    if (ctx.entsOfKind('monster').length >= M.MAX) return;
+    if (nearOf('monster').length >= M.MAX) return;
     const anyDead = [...ctx.players.values()].some((q) => !q.alive);
     if (ctx.rng() >= (anyDead ? M.SPAWN_CHANCE_DEAD : M.SPAWN_CHANCE)) return;
     const alive = ctx.alivePlayers();
@@ -274,7 +313,7 @@ export function createDirector(ctx) {
   // Locker (hiding spot) on a wall. Cap and chance first, like vending.
   function spawnLocker() {
     const L = cfg.LOCKER;
-    const lockers = ctx.entsOfKind('locker');
+    const lockers = nearOf('locker');
     if (lockers.length >= L.MAX) return;
     if (ctx.rng() >= L.SPAWN_CHANCE) return;
     const alive = ctx.alivePlayers();
@@ -291,7 +330,7 @@ export function createDirector(ctx) {
 
   function spawnRabbit() {
     const R = cfg.RABBIT;
-    if (ctx.entsOfKind('rabbit').length >= R.MAX) return;
+    if (nearOf('rabbit').length >= R.MAX) return;
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
     const p = alive[pickIndex(alive.length)];
@@ -311,6 +350,7 @@ export function createDirector(ctx) {
     radaAcc += dtMs;
     monsterAcc += dtMs;
     lockerAcc += dtMs;
+    travelRound(dtMs);
 
     if (clockAcc >= cfg.CLOCK.SPAWN_INTERVAL_MS) {
       clockAcc -= cfg.CLOCK.SPAWN_INTERVAL_MS;

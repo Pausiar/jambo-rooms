@@ -111,7 +111,7 @@ test('frontier pieces: none inside the first ring, deterministic, valid cells, i
       assert.deepEqual(a, b, 'deterministic');
       const cx = (rx + 0.5) * R;
       const cz = (rz + 0.5) * R;
-      if (Math.hypot(cx, cz) < P.RING_MAX) assert.equal(a.length, 0, 'none inside the ring');
+      if (Math.hypot(cx, cz) < (P.FRONTIER_MIN ?? P.RING_MAX)) assert.equal(a.length, 0, 'none inside the ring');
       for (const q of a) {
         total++;
         assert.ok(q.id.startsWith('pc_' + q.idx + '_'));

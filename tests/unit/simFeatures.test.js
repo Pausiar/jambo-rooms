@@ -505,7 +505,7 @@ test('wall characters: at most 2 alive, with the AVOID_R of existing ones passed
   sim.world.findWallSpot = (rng, cx, cz, minD, maxD, opts) => {
     calls.push({ minD, maxD, avoid: opts.avoid.map((a) => ({ ...a })) });
     n += 1;
-    return { x: 100 + n, z: 100, nx: 0, nz: 1, gx: 0, gz: 0 };
+    return { x: cx + 5 + (n % 10) * 3, z: cz + 10, nx: 0, nz: 1, gx: 0, gz: 0 };
   };
 
   for (let s = 1; s <= 300; s++) {

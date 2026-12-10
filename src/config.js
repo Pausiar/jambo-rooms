@@ -1,6 +1,6 @@
 export const CFG = {
   CELL:2, CHUNK_CELLS:16, WALL_H:3, ROOM_PERIOD:6, HALL_REGION:24, SAFE_RADIUS_CELLS:3,
-  RENDER_RADIUS_CHUNKS:2, FOG_NEAR:6, FOG_FAR:42, FOG_COLOR:0x2b2712, RENDER_SCALE:0.62, LIGHT_POOL:6,
+  RENDER_RADIUS_CHUNKS:2, SPECTATOR_RADIUS_CHUNKS:5, SPECTATOR_FOG_NEAR:20, SPECTATOR_FOG_FAR:110, FOG_NEAR:6, FOG_FAR:42, FOG_COLOR:0x2b2712, RENDER_SCALE:0.62, LIGHT_POOL:6,
   PLAYER_RADIUS:0.3, EYE_H:1.6, WALK_SPEED:4, RUN_SPEED:7, MAX_HP:100, MAX_PLAYERS:8,
   MOUSE_SENS:0.0022, PITCH_LIMIT:1.45,
   SIM_HZ:30, SNAP_HZ:15, INPUT_HZ:20, INTERP_DELAY_MS:120, PING_MS:2000,
@@ -21,7 +21,7 @@ export const CFG = {
   SFX:['clock','helicopter','godzilla','bark_fart','explosion','hum','whatsapp','shot','nutella','fanta','bocata','profeta','vale','vale_vale','monster'],
   ICE_SERVERS:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}],
   CHAT:{ MAX_LEN:120, MIN_INTERVAL_MS:1000, LOG_MAX:8, LINE_MS:10000 },
-  PIECES:{ REGION:100, FRONTIER_PROB:0.07, REGION_TRIES:24, RING_MIN:25, RING_MAX:220, JITTER:10, MIN_SEP:20, PICKUP_RADIUS:1.5,
+  PIECES:{ REGION:100, FRONTIER_PROB:0.2, FRONTIER_MIN:60, REGION_TRIES:24, RING_MIN:25, RING_MAX:220, JITTER:10, MIN_SEP:20, PICKUP_RADIUS:1.5,
            FIT_W:1.2, FIT_H:1.0, BASE_Y:0.5, SALT:0x51ece5,
            LIST:[ {key:'hadoop',name:'Hadoop',img:'piece-hadoop.png'}, {key:'flink',name:'Flink',img:'piece-flink.png'},
                   {key:'hive',name:'Hive',img:'piece-hive.png'},       {key:'hbase',name:'HBase',img:'piece-hbase.png'},

@@ -163,7 +163,7 @@ export function regionPieces(world, rx, rz, cfg = CFG) {
   const cx = (rx + 0.5) * regM;
   const cz = (rz + 0.5) * regM;
   const out = [];
-  if (Math.hypot(cx, cz) >= P.RING_MAX) {
+  if (Math.hypot(cx, cz) >= (P.FRONTIER_MIN ?? P.RING_MAX)) {
     const cellsPer = Math.round(regM / CELL);
     const open = (gx, gz) => !world.isSolidCell(gx, gz);
     for (let idx = 0; idx < P.LIST.length; idx++) {

@@ -340,16 +340,16 @@ function stubWallSpots(sim, { startX = 100 } = {}) {
   sim.world.findWallSpot = (rng, cx, cz, minD, maxD, opts) => {
     calls.push({ minD, maxD, avoid: opts.avoid.map((a) => ({ ...a })) });
     n += 1;
-    return { x: startX + n * 3, z: 100, nx: 0, nz: 1, gx: 0, gz: 0 };
+    return { x: cx + 5 + (n % 10) * 3, z: cz + 10, nx: 0, nz: 1, gx: 0, gz: 0 };
   };
   return calls;
 }
 
 function stubSpawnPoints(sim, { startX = 200 } = {}) {
   let n = 0;
-  sim.world.findSpawnPoint = () => {
+  sim.world.findSpawnPoint = (rng, cx, cz) => {
     n += 1;
-    return { x: startX + n * 3, z: 200 };
+    return { x: cx + 5 + (n % 10) * 3, z: cz + 10 };
   };
 }
 
@@ -412,7 +412,7 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
     return base();
   };
   const { sim } = simWith({ cfg, rng });
-  sim.addPlayer('H');
+  const hp0 = sim.addPlayer('H');
   sim.startRound();
 
   // Positive control: with no vendings and breads, the checks do draw.
@@ -421,10 +421,10 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
 
   // Fill both to the cap with inert fakes (debug spawns take no rng).
   for (let i = sim.ctx.entsOfKind('vending').length; i < CFG.VENDING.MAX; i++) {
-    sim.debugSpawn('vending', 50 + i * 5, 50, { nx: 0, nz: 1 });
+    sim.debugSpawn('vending', hp0.x + 5 + i * 5, hp0.z + 5, { nx: 0, nz: 1 });
   }
   for (let i = sim.ctx.entsOfKind('bread').length; i < CFG.BREAD.MAX; i++) {
-    sim.debugSpawn('bread', 80 + i * 2, 80);
+    sim.debugSpawn('bread', hp0.x + 8 + i * 2, hp0.z + 8);
   }
   assert.equal(sim.ctx.entsOfKind('vending').length, CFG.VENDING.MAX);
   assert.equal(sim.ctx.entsOfKind('bread').length, CFG.BREAD.MAX);
@@ -474,4 +474,23 @@ test('director vending: avoids existing vendings (AVOID_R) and wallchars (r 4); 
   const wc = calls.find((c) => c.minD === CFG.WALLCHAR.SPAWN_MIN);
   assert.ok(wc, 'a wallchar check ran');
   assert.ok(wc.avoid.some((a) => a.x === 50 && a.z === 50 && a.r === 4), 'vending at 4 m');
+});
+
+test('director: far-away entities do not count against the caps, and walking triggers new spawns', () => {
+  const { sim } = simWith();
+  const h = sim.addPlayer('H');
+  sim.startRound();
+  // Fill vending with machines far from the player (beyond the near radius).
+  for (let i = 0; i < CFG.VENDING.MAX; i++) sim.debugSpawn('vending', h.x + 500 + i * 5, h.z, { nx: 0, nz: 1 });
+  stubWallSpots(sim);
+  for (let s = 0; s < 120; s++) sim.step(1);
+  const near = sim.ctx.entsOfKind('vending').filter((v) => Math.hypot(v.x - h.x, v.z - h.z) < 70);
+  assert.ok(near.length > 0, 'vendings appear near the player despite far ones existing');
+});
+
+test('players in a room get distinct faces', () => {
+  const { sim } = simWith();
+  const faces = new Set();
+  for (let i = 0; i < CFG.MAX_PLAYERS; i++) faces.add(sim.addPlayer('P' + i).face);
+  assert.equal(faces.size, CFG.MAX_PLAYERS);
 });

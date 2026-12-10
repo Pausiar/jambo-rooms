@@ -566,7 +566,16 @@ export function createClientGame({
       camera,
       dt,
     );
-    chunks.update(camera.position.x, camera.position.z, dt, tSec);
+    // Spectators (dead / between rounds) see much farther than players.
+    const spectating = !alive;
+    const far = spectating ? CFG.SPECTATOR_FOG_FAR : CFG.FOG_FAR;
+    if (scene.fog && scene.fog.far !== far) {
+      scene.fog.far = far;
+      scene.fog.near = spectating ? CFG.SPECTATOR_FOG_NEAR : CFG.FOG_NEAR;
+      camera.far = far + 60;
+      camera.updateProjectionMatrix();
+    }
+    chunks.update(camera.position.x, camera.position.z, dt, tSec, spectating ? CFG.SPECTATOR_RADIUS_CHUNKS : undefined);
     effects.update(dt, camera);
     entityAudio.sync(view.ents, null, dt);
     const fwdCam = forwardFromYawPitch(camera.rotation.y, camera.rotation.x);

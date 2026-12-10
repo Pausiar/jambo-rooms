@@ -232,10 +232,10 @@ export function createChunkRenderer(scene, world, tex) {
     clearPool();
   }
 
-  function update(camX, camZ, dt, timeSec) {
+  function update(camX, camZ, dt, timeSec, radius) {
     if (disposed) return;
     const step = Math.min(Math.max(dt || 0, 0), 0.1);
-    const R = CFG.RENDER_RADIUS_CHUNKS;
+    const R = radius ?? CFG.RENDER_RADIUS_CHUNKS;
     const ccx = world.chunkOf(camX);
     const ccz = world.chunkOf(camZ);
 

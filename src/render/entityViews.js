@@ -344,7 +344,7 @@ export function createEntityViews(scene, tex) {
   function createPlayer(p) {
     const root = new THREE.Group();
     root.name = 'player:' + p.id;
-    const avatar = buildPlayerAvatar(p.color ?? '#ffffff', faceIndexFor(p.id));
+    const avatar = buildPlayerAvatar(p.color ?? '#ffffff', (Number.isInteger(p.fc) ? p.fc % FACE_COUNT : faceIndexFor(p.id)));
     const tag = buildNameTag(p.name ?? '', p.color ?? '#ffffff');
     tag.position.set(0, NAME_TAG_Y, 0);
     root.add(avatar, tag);
@@ -352,7 +352,7 @@ export function createEntityViews(scene, tex) {
   }
 
   function playerKey(p) {
-    return (p.name ?? '') + '|' + (p.color ?? '#ffffff');
+    return (p.name ?? '') + '|' + (p.color ?? '#ffffff') + '|' + (p.fc ?? '');
   }
 
   // Smoothed horizontal speed from frame-to-frame movement. dt=0 keeps the last value.

@@ -164,6 +164,19 @@ export class HostSim {
     return cols.find((c) => !used.has(c)) ?? cols[this.players.size % cols.length];
   }
 
+  _pickFace() {
+    const n = this.cfg.FACE_COUNT ?? 8;
+    const used = new Map();
+    for (const p of this.players.values()) used.set(p.face, (used.get(p.face) ?? 0) + 1);
+    let best = 0;
+    let bestN = Infinity;
+    for (let i = 0; i < n; i++) {
+      const c = used.get(i) ?? 0;
+      if (c < bestN) { best = i; bestN = c; }
+    }
+    return best;
+  }
+
   addPlayer(id, name) {
     id = String(id);
     const existing = this.players.get(id);
@@ -176,6 +189,7 @@ export class HostSim {
       id,
       name: String(name ?? 'Jugador').slice(0, 16),
       color: this._pickColor(),
+      face: this._pickFace(),
       x: spawn.x,
       z: spawn.z,
       yaw: 0,
@@ -832,6 +846,7 @@ export class HostSim {
         vl: now < p.veilUntil ? 1 : 0,
         mn: p.monster ? 1 : 0,
         hd: p.hidden ? 1 : 0,
+        fc: p.face,
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),
       projs: this.proj.toSnap(),
