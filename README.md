@@ -97,6 +97,16 @@ Lista de comprobación de la fase 2 (`/?offline=1&autostart=1&name=A&test=1`, co
 - [ ] Chat: Enter abre el chat (lobby y partida), Esc cancela, Enter envía. El nombre sale en el color del jugador. `<img src=x onerror=alert(1)>` se muestra como texto.
 - [ ] Dos pestañas: las piezas que recoge uno desaparecen para el otro.
 
+Lista de comprobación de la fase 3 (`/?offline=1&autostart=1&name=A&test=1`, con `window.__jambo.debug`):
+
+- [ ] `debug.spawn('vending')`: una máquina de 1,9 m de Fanta queda pegada a una pared cercana, con el cristal, la etiqueta, la ranura y la bandeja visibles.
+- [ ] Junto a la máquina, el aviso dice `Pulsa E para comprar fanta sin querer`. Al pulsar E: suena el sonido de lata, el registro dice `A ha comprado fanta sin querer` y el HUD muestra `Fanta ⚡ 10s` contando. Se anda y corre más rápido sin tirones (`setPos`).
+- [ ] Durante el enfriamiento la máquina se apaga, el aviso dice `Espera… N s` y E no hace nada. Tras 10 s el efecto acaba, la pastilla del HUD se oculta y la máquina vuelve a encenderse.
+- [ ] `debug.damage(50)`, luego `spawn('bread')`: un bocata dorado gira y flota a la altura de la rodilla. El aviso dice `Pulsa E para bocata sin querer`. Al pulsar E suena el mordisco, el registro dice `A se ha comido un bocata sin querer`, la vida pasa a 70 y el bocata desaparece.
+- [ ] Con la vida al máximo, el bocata dice `Vida al máximo` y E no lo gasta.
+- [ ] Dos pestañas: B ve las líneas del registro de A, pero no recibe su velocidad extra.
+- [ ] Un partido de 3 minutos: aparecen bocatas cerca (nunca más de 6) y máquinas en las paredes (nunca más de 2).
+
 ## Despliegue
 
 El despliegue en GitHub Pages lo hace `.github/workflows/pages.yml` (al hacer push a `main`), compilando con `BASE_PATH=/jambo-rooms/`. Hay que activar Pages en Settings → Pages → Source: GitHub Actions.

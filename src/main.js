@@ -43,6 +43,7 @@ const hook = {
   debug: {
     spawn: () => null,
     giveItem() {},
+    fanta() {},
     damage() {},
     teleport() {},
     lookAt() {},

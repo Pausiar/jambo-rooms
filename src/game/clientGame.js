@@ -97,6 +97,7 @@ export function createClientGame({
   let localDead = false;
   let roundStartedAt = null; // host clock (performance.now based), from roundStart.startedAt
   let clockEndsAt = null;    // local performance.now() ms when the clock countdown ends
+  let fantaEndsAt = null;    // local performance.now() ms when the local fanta speed buff ends
   let audioReady = false;
   let disposed = false;
   let last = 0;
@@ -127,6 +128,22 @@ export function createClientGame({
     if (chunks) chunks.setWorld(world);
     else chunks = createChunkRenderer(scene, world, chunkTex);
     controller = createController(world, CFG);
+    // A new controller starts at speed x1, so the old buff is gone too.
+    fantaEndsAt = null;
+    hideBuffHud();
+  }
+
+  // Hides the fanta pill and forgets its cached text, so a later buff always shows.
+  function hideBuffHud() {
+    delete shown.buff;
+    hud.setBuff(null);
+  }
+
+  // Local fanta buff: ends the speed multiplier and hides the HUD pill. Safe to call anytime.
+  function clearBuff() {
+    fantaEndsAt = null;
+    controller?.setSpeedMult(1);
+    hideBuffHud();
   }
 
   const uncollectedPieces = () => pieces.filter((p) => !gotSet.has(p.idx));
@@ -157,6 +174,7 @@ export function createClientGame({
   // Starts (or continues into) a round: world, spawn, screens. Effects are reset by the caller.
   function beginRound(seed, startedAt, spawn) {
     if (!world || seed !== worldSeed) setWorld(seed);
+    clearBuff();
     localDead = false;
     clockEndsAt = null;
     hud.setClockWarning(null);
@@ -193,6 +211,7 @@ export function createClientGame({
     localDead = true;
     clockEndsAt = null;
     hud.setClockWarning(null);
+    clearBuff();
     overlays.showDeath(ev.cause);
     if (controller) spectator.reset(controller.state.x, controller.state.z);
   }
@@ -202,6 +221,7 @@ export function createClientGame({
     screen = 'over';
     clockEndsAt = null;
     hud.setClockWarning(null);
+    clearBuff();
     hud.setPrompt(null);
     hud.setCrosshair(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -230,6 +250,20 @@ export function createClientGame({
       isHost,
       onRestart: () => session.sendRestart(),
     });
+  }
+
+  // `buff` is broadcast to everyone; only the owner's client changes its own speed.
+  function onBuff(ev) {
+    hud.feed(`${ev.name ?? nameOf(ev.pid)} ha comprado fanta sin querer`);
+    if (ev.pid !== localId) return;
+    fantaEndsAt = performance.now() + ev.ms;
+    controller?.setSpeedMult(ev.mult);
+  }
+
+  // `heal` is broadcast too. Only the bread heal gets a feed line.
+  function onHeal(ev) {
+    if (ev.cause !== 'bocata') return;
+    hud.feed(`${ev.name ?? nameOf(ev.pid)} se ha comido un bocata sin querer`);
   }
 
   function onPieceCollected(ev) {
@@ -354,6 +388,12 @@ export function createClientGame({
       case EV.BOND_SPAWNED:
         hud.feed(`${nameOf(ev.pid)} ha llamado al 007`);
         break;
+      case EV.BUFF:
+        onBuff(ev);
+        break;
+      case EV.HEAL:
+        onHeal(ev);
+        break;
       default:
         break;
     }
@@ -418,6 +458,9 @@ export function createClientGame({
       if (clicked && screen === 'game') spectator.cycle(others);
     }
 
+    // Fanta buff expiry (checked every frame, whatever the screen).
+    if (fantaEndsAt !== null && performance.now() >= fantaEndsAt) clearBuff();
+
     let prompt = null;
     if (canPlay) {
       const eye = controller.getEye();
@@ -430,11 +473,15 @@ export function createClientGame({
         wallchars: view.ents.filter((e) => e.k === 'wallchar'),
         pieces: uncollected,
         rabbits: view.ents.filter((e) => e.k === 'rabbit' && e.s === 'idle'),
+        vendings: view.ents.filter((e) => e.k === 'vending'),
+        breads: view.ents.filter((e) => e.k === 'bread'),
+        hp: me?.hp ?? CFG.MAX_HP,
         cfg: CFG,
       });
       prompt = target ? target.prompt : null;
       // Pieces use 'pc_<idx>' ids and wallchars use entity ids; the host accepts both.
-      if (target && pressE) session.sendInteract(target.id);
+      // Disabled targets (vending on cooldown, bread at full HP) send nothing.
+      if (target && pressE && !target.disabled) session.sendInteract(target.id);
       if (clicked && heldItem === CUSHION) throwCushion(eye, fwd);
     }
 
@@ -489,6 +536,9 @@ export function createClientGame({
           : null;
       once('spectate', spectating, (v) => hud.setSpectating(v));
     }
+
+    const buffSecs = fantaEndsAt === null ? null : Math.max(1, Math.ceil((fantaEndsAt - performance.now()) / 1000));
+    once('buff', buffSecs, (v) => hud.setBuff(v ? `Fanta ⚡ ${v}s` : null));
   }
 
   function frame(now) {
@@ -516,14 +566,14 @@ export function createClientGame({
   // ---- debug hook (window.__jambo.debug, plan §4) ----
   function installDebug() {
     hook.debug = {
-      // Host only: spawns an entity. Without x,z it spawns 3 m in front of the player,
-      // except a wallchar, which goes on a wall near the player.
+      // Host only: spawns an entity. Without x,z it spawns in front of the player (3 m, bread
+      // 2 m), except wallchar and vending, which go on a wall near the player.
       spawn(kind, x, z) {
         if (!hostSim || !controller) return null;
         const extra = {};
         if (kind === 'foot') extra.targetPid = localId;
         if (kind === 'bond') extra.ownerPid = localId;
-        if (kind === 'wallchar') {
+        if (kind === 'wallchar' || kind === 'vending') {
           if (x === undefined || z === undefined) {
             const spot = world.findWallSpot(Math.random, controller.state.x, controller.state.z, 2, 10);
             if (!spot) return null;
@@ -539,8 +589,9 @@ export function createClientGame({
           const eye = controller.getEye();
           const f = controller.getForward();
           const h = Math.hypot(f.x, f.z) || 1;
-          x = eye.x + (f.x / h) * 3;
-          z = eye.z + (f.z / h) * 3;
+          const dist = kind === 'bread' ? 2 : 3;
+          x = eye.x + (f.x / h) * dist;
+          z = eye.z + (f.z / h) * dist;
         }
         const ent = hostSim.debugSpawn(kind, x, z, extra);
         // Clocks face the player, like the director's spawns.
@@ -574,6 +625,10 @@ export function createClientGame({
       },
       giveItem(item = CUSHION) {
         if (hostSim) hostSim.debugGiveItem(localId, item);
+      },
+      // Host only: applies the fanta buff to the local player (same as a machine).
+      fanta() {
+        if (hostSim) hostSim.debugBuff(localId);
       },
       damage(n) {
         if (hostSim) hostSim.debugDamage(localId, n);
@@ -636,6 +691,9 @@ export function createClientGame({
       screen = 'lobby';
       session.sendStart();
     } else {
+      // Lobby, or a late join to a round that is already 'over' or 'won': a client has no
+      // way to start or restart, so the lobby shows its "Esperando al anfitrión" state
+      // (roster included) until the host's next roundStart. The host is never a late joiner.
       showLobbyScreen();
     }
 
