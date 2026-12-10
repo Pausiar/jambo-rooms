@@ -293,3 +293,111 @@ test('findInteractTarget keeps the old cable and dog behaviour when new lists ar
   assert.equal(t.kind, 'cable');
   assert.equal(findInteractTarget({ eye, forward, cfg: CFG }), null);
 });
+
+// ---- W3: speed multiplier, vending and bread interaction ----
+
+// Holds the current keys for 2 s and returns the steady planar velocity magnitude.
+// Velocity is independent of wall collisions, so the walker can stay against a wall.
+function steadySpeed(ctl, input, seconds = 2) {
+  const dt = 1 / 60;
+  for (let i = 0; i < Math.round(seconds / dt); i++) ctl.update(dt, input);
+  return Math.hypot(ctl.state.vx, ctl.state.vz);
+}
+
+test('controller speed multiplier scales walk and run, clamps, and NaN resets to 1', () => {
+  const world = createWorld(42);
+  const ctl = createController(world, CFG);
+  const [spawn] = world.spawnPointsAroundOrigin(1);
+  ctl.teleport(spawn.x, spawn.z, 0);
+  const input = fakeInput();
+  input.keys.add('KeyW');
+
+  assert.equal(ctl.getSpeedMult(), 1);
+  ctl.setSpeedMult(1.5);
+  assert.equal(ctl.getSpeedMult(), 1.5);
+  const walk = steadySpeed(ctl, input);
+  assert.ok(Math.abs(walk - CFG.WALK_SPEED * 1.5) <= CFG.WALK_SPEED * 1.5 * 0.05, `walk ${walk}`);
+
+  input.keys.add('ShiftLeft');
+  const run = steadySpeed(ctl, input);
+  assert.ok(Math.abs(run - CFG.RUN_SPEED * 1.5) <= CFG.RUN_SPEED * 1.5 * 0.05, `run ${run}`);
+  input.keys.delete('ShiftLeft');
+
+  ctl.setSpeedMult(1);
+  const normal = steadySpeed(ctl, input);
+  assert.ok(Math.abs(normal - CFG.WALK_SPEED) <= CFG.WALK_SPEED * 0.05, `normal ${normal}`);
+
+  ctl.setSpeedMult(NaN);
+  assert.equal(ctl.getSpeedMult(), 1, 'NaN gives 1');
+  ctl.setSpeedMult('fast');
+  assert.equal(ctl.getSpeedMult(), 1, 'non-number gives 1');
+  ctl.setSpeedMult(100);
+  assert.equal(ctl.getSpeedMult(), 3, 'clamped to 3');
+  ctl.setSpeedMult(0);
+  assert.equal(ctl.getSpeedMult(), 0.1, 'clamped to 0.1');
+});
+
+test('findInteractTarget returns a ready vending with the buy prompt', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const vend = { id: 'vd_1', k: 'vending', s: 'ready', ry: 0, c: 0, x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, vendings: [vend], cfg: CFG });
+  assert.ok(t && t.id === 'vd_1' && t.kind === 'vending');
+  assert.equal(t.prompt, 'Pulsa E para comprar fanta sin querer');
+  assert.equal(t.disabled, false);
+});
+
+test('findInteractTarget shows a cooling vending as disabled with the countdown', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const vend = { id: 'vd_2', k: 'vending', s: 'cooldown', ry: 0, c: 7, x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, vendings: [vend], cfg: CFG });
+  assert.ok(t && t.id === 'vd_2' && t.kind === 'vending');
+  assert.equal(t.prompt, 'Espera… 7 s');
+  assert.equal(t.disabled, true);
+});
+
+test('findInteractTarget aims a vending at its front face along the wall normal', () => {
+  // Normal +X (ry = pi/2): the front face is 0.375 m out along +X, so the aim point sits off-axis.
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const vend = { id: 'vd_3', k: 'vending', s: 'ready', ry: Math.PI / 2, c: 0, x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, vendings: [vend], cfg: CFG });
+  assert.ok(t && t.id === 'vd_3');
+  assert.equal(t.disabled, false);
+});
+
+test('findInteractTarget shows bread as buyable below full hp and disabled at full hp', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const bread = { id: 'br_1', k: 'bread', s: 'idle', x: 0, z: -2 };
+  const hurt = findInteractTarget({ eye, forward, breads: [bread], hp: 50, cfg: CFG });
+  assert.ok(hurt && hurt.id === 'br_1' && hurt.kind === 'bread');
+  assert.equal(hurt.prompt, 'Pulsa E para bocata sin querer');
+  assert.equal(hurt.disabled, false);
+
+  const full = findInteractTarget({ eye, forward, breads: [bread], hp: 100, cfg: CFG });
+  assert.ok(full && full.id === 'br_1');
+  assert.equal(full.prompt, 'Vida al máximo');
+  assert.equal(full.disabled, true);
+});
+
+test('findInteractTarget ignores an eaten bread and skips non-matching k entries', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const eaten = { id: 'br_2', k: 'bread', s: 'eaten', x: 0, z: -2 };
+  assert.equal(findInteractTarget({ eye, forward, breads: [eaten], hp: 50, cfg: CFG }), null);
+
+  const wrongBread = { id: 'br_3', k: 'vending', s: 'idle', x: 0, z: -2 };
+  assert.equal(findInteractTarget({ eye, forward, breads: [wrongBread], hp: 50, cfg: CFG }), null);
+
+  const wrongVend = { id: 'vd_4', k: 'bread', s: 'ready', ry: 0, c: 0, x: 0, z: -2 };
+  assert.equal(findInteractTarget({ eye, forward, vendings: [wrongVend], cfg: CFG }), null);
+});
+
+test('findInteractTarget reports disabled:false for the existing kinds', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const t = findInteractTarget({ eye, forward, cables: [{ id: 'cb_d', x: 0, z: -2 }], cfg: CFG });
+  assert.equal(t.disabled, false);
+});

@@ -492,6 +492,42 @@
   }
 }
 
+/* ---------- Buff (fanta) ---------- */
+
+.jr-buff {
+  position: absolute;
+  left: 20px;
+  bottom: 64px;
+  z-index: 46;
+  padding: 4px 12px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  color: var(--jr-ink-dark);
+  text-shadow: none;
+  background: #ff8c00;
+  border: 2px solid var(--jr-ink-dark);
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(255, 140, 0, 0.55);
+}
+
+.jr-buff.jr-buff-pop {
+  animation: jr-buff-pop 0.3s ease-out;
+}
+
+@keyframes jr-buff-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 /* ---------- Contador de piezas ---------- */
 
 .jr-pieces {

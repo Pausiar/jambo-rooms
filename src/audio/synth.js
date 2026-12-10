@@ -49,6 +49,27 @@ function tone(ctx, out, type, freq, t0, t1, peak, attack = 0.003) {
   o.stop(t1 + 0.01);
 }
 
+// Deterministic PRNG (mulberry32) so seeded recipes render identically every time.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function next() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Gain node: exponential attack to `peak` over `attack` s, then exponential decay with time constant tau from there.
+function attackDecay(ctx, t0, peak, attack, tau) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(TINY, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+  g.gain.setTargetAtTime(0, t0 + attack, tau);
+  return g;
+}
+
 function distortionCurve(k) {
   const n = 1024;
   const curve = new Float32Array(n);
@@ -289,6 +310,66 @@ const RECIPES = {
       glide.connect(envelope(ctx, 0, 0.6, 0.005, 0.6)).connect(out);
       glide.start(0);
       glide.stop(0.6);
+    },
+  },
+
+  // Can opening (0.7s): a 2.5 kHz triangle click plus a noise burst, a highpassed "pssht" hiss with
+  // decay tau 0.25, and 12 seeded 4 ms noise ticks between 0.1 and 0.7 s for the fizz.
+  fanta: {
+    dur: 0.7,
+    build(ctx, out) {
+      tone(ctx, out, 'triangle', 2500, 0, 0.02, 0.5, 0.001);
+      const click = noise(ctx, 0.02);
+      click.connect(decayGain(ctx, 0, 0.4, 0.004)).connect(out);
+      click.start(0);
+
+      const hiss = noise(ctx, 0.7);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3000;
+      hiss.connect(hp);
+      hp.connect(attackDecay(ctx, 0, 0.35, 0.01, 0.25)).connect(out);
+      hiss.start(0);
+
+      // Fixed noise content and tick times (seed 7) keep the fizz deterministic.
+      const rnd = mulberry32(7);
+      const tickLen = Math.ceil(0.004 * ctx.sampleRate);
+      const tickData = new Float32Array(tickLen);
+      for (let i = 0; i < tickLen; i++) tickData[i] = rnd() * 2 - 1;
+      for (let k = 0; k < 12; k++) {
+        const t = 0.1 + rnd() * 0.6;
+        const buf = ctx.createBuffer(1, tickLen, ctx.sampleRate);
+        buf.getChannelData(0).set(tickData);
+        const tick = ctx.createBufferSource();
+        tick.buffer = buf;
+        tick.connect(decayGain(ctx, t, 0.12, 0.002)).connect(out);
+        tick.start(t);
+      }
+    },
+  },
+
+  // Bite or crunch (0.45s): three 1.8 kHz bandpassed noise bursts (Q 1.5) at 0, 0.12 and 0.24 s,
+  // each with decay tau 0.03, plus a 110 Hz thump at t=0 (tau 0.05).
+  bocata: {
+    dur: 0.45,
+    build(ctx, out) {
+      for (const t of [0, 0.12, 0.24]) {
+        const src = noise(ctx, 0.2);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1800;
+        bp.Q.value = 1.5;
+        src.connect(bp);
+        bp.connect(decayGain(ctx, t, 0.7, 0.03)).connect(out);
+        src.start(t);
+      }
+
+      const thump = ctx.createOscillator();
+      thump.type = 'sine';
+      thump.frequency.value = 110;
+      thump.connect(decayGain(ctx, 0, 0.8, 0.05)).connect(out);
+      thump.start(0);
+      thump.stop(0.45);
     },
   },
 

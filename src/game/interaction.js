@@ -7,6 +7,9 @@ const RANGE_SLACK = 0.3;
 const WALLCHAR_EXTRA_RANGE = 0.5;
 const PIECE_POINT_EXTRA_Y = 0.5;
 const RABBIT_POINT_Y = 0.5;
+const VENDING_POINT_Y = 1.1;
+const VENDING_EXTRA_RANGE = 0.5;
+const BREAD_EXTRA_RANGE = 0.5;
 
 const PROMPTS = {
   cable: 'Pulsa E para estirar',
@@ -14,7 +17,11 @@ const PROMPTS = {
   wallchar: 'Pulsa E para interactuar',
   piece: 'Pulsa E para recoger',
   rabbit: 'Pulsa E para interactuar',
+  vending: 'Pulsa E para comprar fanta sin querer',
+  bread: 'Pulsa E para bocata sin querer',
 };
+
+const BREAD_FULL_PROMPT = 'Vida al máximo';
 
 // `eye` and `forward` are {x,y,z}. Candidate lists hold {id,x,z,...} entries:
 //   cables   [{id,x,z}]
@@ -22,8 +29,14 @@ const PROMPTS = {
 //   wallchars[{id,x,z,k,s}]       k must be 'wallchar' (when given) and s must be 'idle'
 //   pieces   [{id,x,z}]           id is 'pc_<idx>'
 //   rabbits  [{id,x,z,k,s}]       k must be 'rabbit' (when given) and s must be 'idle'
+//   vendings [{id,x,z,ry,s,c,k}]  k must be 'vending' (when given); s 'ready' is buyable,
+//                                 otherwise the prompt shows `Espera… c s` and disabled
+//   breads   [{id,x,z,k,s}]       k must be 'bread' (when given) and s must be 'idle';
+//                                 at hp >= MAX_HP the prompt is 'Vida al máximo' and disabled
+// `hp` is the local player's health (defaults to MAX_HP).
 // Returns the candidate inside its range and the angle limit with the smallest
-// view angle (ties: nearest), as {id, kind, prompt}, or null.
+// view angle (ties: nearest), as {id, kind, prompt, disabled}, or null.
+// Disabled candidates still compete, so their prompt is shown.
 export function findInteractTarget({
   eye,
   forward,
@@ -32,7 +45,10 @@ export function findInteractTarget({
   wallchars = [],
   pieces = [],
   rabbits = [],
+  vendings = [],
+  breads = [],
   cfg = CFG,
+  hp = cfg.MAX_HP,
 }) {
   const baseRange = cfg.INTERACT_RANGE + RANGE_SLACK;
   const maxAngle = (cfg.INTERACT_ANGLE_DEG * Math.PI) / 180;
@@ -40,7 +56,7 @@ export function findInteractTarget({
 
   let best = null;
 
-  const consider = (id, kind, px, py, pz, maxDist) => {
+  const consider = (id, kind, px, py, pz, maxDist, prompt = PROMPTS[kind], disabled = false) => {
     const vx = px - eye.x;
     const vy = py - eye.y;
     const vz = pz - eye.z;
@@ -53,7 +69,7 @@ export function findInteractTarget({
       angle < best.angle - 1e-9 ||
       (Math.abs(angle - best.angle) <= 1e-9 && d < best.dist)
     ) {
-      best = { id, kind, prompt: PROMPTS[kind], angle, dist: d };
+      best = { id, kind, prompt, disabled, angle, dist: d };
     }
   };
 
@@ -92,6 +108,45 @@ export function findInteractTarget({
     consider(r.id, 'rabbit', r.x, RABBIT_POINT_Y, r.z, rabbitMax);
   }
 
+  // Vending: aim at the front face of the machine (it extends DEPTH along +normal).
+  const vendingMax = baseRange + VENDING_EXTRA_RANGE;
+  for (const v of vendings) {
+    if (!v) continue;
+    if (v.k !== undefined && v.k !== 'vending') continue;
+    const ry = v.ry ?? 0;
+    const half = cfg.VENDING.DEPTH / 2;
+    const ready = v.s === 'ready';
+    consider(
+      v.id,
+      'vending',
+      v.x + Math.sin(ry) * half,
+      VENDING_POINT_Y,
+      v.z + Math.cos(ry) * half,
+      vendingMax,
+      ready ? PROMPTS.vending : `Espera… ${v.c ?? 0} s`,
+      !ready,
+    );
+  }
+
+  // Bread: aim at the loaf on the floor.
+  const breadMax = baseRange + BREAD_EXTRA_RANGE;
+  const breadFull = hp >= cfg.MAX_HP;
+  for (const b of breads) {
+    if (!b) continue;
+    if (b.k !== undefined && b.k !== 'bread') continue;
+    if (b.s !== 'idle') continue;
+    consider(
+      b.id,
+      'bread',
+      b.x,
+      cfg.BREAD.BASE_Y,
+      b.z,
+      breadMax,
+      breadFull ? BREAD_FULL_PROMPT : PROMPTS.bread,
+      breadFull,
+    );
+  }
+
   if (!best) return null;
-  return { id: best.id, kind: best.kind, prompt: best.prompt };
+  return { id: best.id, kind: best.kind, prompt: best.prompt, disabled: best.disabled };
 }

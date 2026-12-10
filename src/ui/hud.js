@@ -7,6 +7,7 @@ let refs = {};
 let flashTimer = 0;
 let piecesShown = null;
 let pulseTimer = 0;
+let buffShown = false;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -46,6 +47,8 @@ export function initHud() {
     refs.healthText,
   ]);
 
+  refs.buff = el('div', { id: 'jr-buff', class: 'jr-buff', hidden: '' });
+  refs.buff.addEventListener('animationend', () => refs.buff.classList.remove('jr-buff-pop'));
   refs.item = el('div', { id: 'jr-item', class: 'jr-item', hidden: '' });
   refs.prompt = el('div', { id: 'jr-prompt', class: 'jr-prompt', hidden: '' });
   refs.players = el('ul', { id: 'jr-players', class: 'jr-players' });
@@ -59,6 +62,7 @@ export function initHud() {
 
   hudEl = el('div', { id: 'jr-hud', class: 'jr-hud', hidden: '' }, [
     refs.flash,
+    refs.buff,
     refs.health,
     refs.item,
     refs.prompt,
@@ -85,6 +89,28 @@ export function setHealth(hp, max) {
   refs.healthFill.style.width = `${(v / m) * 100}%`;
   refs.healthFill.classList.toggle('jr-low', v <= m * 0.3);
   refs.healthText.textContent = `${v}/${m}`;
+}
+
+// Buff indicator (e.g. 'Fanta ⚡ 7s'). null or '' hides it. Pops when it goes from hidden to shown.
+export function setBuff(text) {
+  ensure();
+  const t = text == null ? '' : String(text);
+  if (!t) {
+    refs.buff.hidden = true;
+    refs.buff.textContent = '';
+    refs.buff.classList.remove('jr-buff-pop');
+    buffShown = false;
+    return;
+  }
+  refs.buff.textContent = t;
+  if (!buffShown) {
+    refs.buff.classList.remove('jr-buff-pop');
+    // Fuerza reflow para reiniciar la animacion.
+    void refs.buff.offsetWidth;
+    refs.buff.classList.add('jr-buff-pop');
+  }
+  refs.buff.hidden = false;
+  buffShown = true;
 }
 
 export function setHeldItem(item) {

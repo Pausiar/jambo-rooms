@@ -19,6 +19,16 @@ export function createController(world, cfg = CFG) {
   let running = false;
   let moving = 0;      // 0..1 how much the player is moving
   let bobPhase = 0;
+  let speedMult = 1;   // external speed multiplier (e.g. fanta buff), applies to walk and run
+
+  // Clamp to [0.1, 3]. Non-finite or non-number input resets to 1.
+  function setSpeedMult(m) {
+    speedMult = typeof m === 'number' && Number.isFinite(m) ? clamp(m, 0.1, 3) : 1;
+  }
+
+  function getSpeedMult() {
+    return speedMult;
+  }
 
   function axis(input, plus, minus) {
     return (input.isDown(plus) ? 1 : 0) - (input.isDown(minus) ? 1 : 0);
@@ -48,7 +58,7 @@ export function createController(world, cfg = CFG) {
     }
 
     running = wantMove && (input.isDown('ShiftLeft') || input.isDown('ShiftRight'));
-    const targetSpeed = wantMove ? (running ? cfg.RUN_SPEED : cfg.WALK_SPEED) : 0;
+    const targetSpeed = wantMove ? (running ? cfg.RUN_SPEED : cfg.WALK_SPEED) * speedMult : 0;
     const targetX = dirX * targetSpeed;
     const targetZ = dirZ * targetSpeed;
 
@@ -115,6 +125,8 @@ export function createController(world, cfg = CFG) {
     getEye,
     getForward,
     applyToCamera,
+    setSpeedMult,
+    getSpeedMult,
     isRunning: () => running,
   };
 }
