@@ -19,6 +19,7 @@ export const KIND = Object.freeze({ OPEN: 0, WALL: 1, DESK: 2, TEACHER: 3, LOCKE
 // Salts (distinct from mapgen's 1..15).
 const S_REGION = 101, S_BLOCK = 102, S_VDOOR = 103, S_VDOORW = 104;
 const S_HDOOR = 105, S_HDOORW = 106, S_FRONT = 107, S_TEACH = 108, S_BOARD = 109;
+const S_VEXIST = 110, S_HEXIST = 111;
 
 const P_EXPECTED = 6;
 const LAYOUT_CACHE_MAX = 4096;
@@ -78,8 +79,12 @@ export function createSchool(seed, cfg = CFG) {
 
   // ---- walls -----------------------------------------------------------
 
-  // Door opening of one school wall segment: inclusive along-range [a0, a1] (always 1 or 2 cells).
+  // Opening of one school wall segment, as an inclusive along-range [a0, a1] of interior cells.
+  // Like the legacy wall grid, a segment is open all along 35% of the time, otherwise it is a wall
+  // with a 1- or 2-cell door.
   function doorRange(vertical, line, seg) {
+    const sE = vertical ? S_VEXIST : S_HEXIST;
+    if (!(rand01(seed, line, seg, sE) < 0.65)) return [1, 5];
     const sA = vertical ? S_VDOOR : S_HDOOR;
     const sB = vertical ? S_VDOORW : S_HDOORW;
     const a0 = 1 + Math.floor(rand01(seed, line, seg, sA) * 4);
@@ -189,12 +194,17 @@ export function createSchool(seed, cfg = CFG) {
       const [x2, z2] = cellCentre(...c2);
       teacher = { x: (x1 + x2) / 2, z: (z1 + z2) / 2, ry, len: 2 };
     }
-    for (let a = 1; a <= 5 && !teacher; a++) {
-      const c = frameCell(a, 1);
-      if (!free(...c)) continue;
-      kinds[c[1] * P + c[0]] = KIND.TEACHER;
-      const [x, z] = cellCentre(...c);
-      teacher = { x, z, ry, len: 1 };
+    // Fallbacks keep the entrances open: a single cell next to the front row, then any interior
+    // cell that is not an entrance. Every classroom has a teacher (levels.js relies on it).
+    const notEntrance = (u, v) => !E.has(u * P + v) && kinds[v * P + u] === KIND.OPEN;
+    for (let b = 1; b <= 5 && !teacher; b++) {
+      for (let a = 1; a <= 5 && !teacher; a++) {
+        const c = frameCell(a, b);
+        if (!(b === 1 ? free(...c) : notEntrance(...c))) continue;
+        kinds[c[1] * P + c[0]] = KIND.TEACHER;
+        const [x, z] = cellCentre(...c);
+        teacher = { x, z, ry, len: 1 };
+      }
     }
     if (teacher) layout.props.push({ type: 'teacher', x: teacher.x, z: teacher.z, ry, len: teacher.len });
 

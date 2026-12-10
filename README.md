@@ -123,3 +123,11 @@ El despliegue en GitHub Pages lo hace `.github/workflows/pages.yml` (al hacer pu
 - La **linterna** es un objeto muy común en el suelo; se enciende y apaga con **F** y los demás ven el haz.
 - Tirar de un cable da **10 puntos**; la **fanta** de la máquina expendedora cuesta **50 puntos**.
 - El **Monster Mango Loco** se bebe solo si hay un compañero muerto: uno al azar reaparece a tu lado.
+
+## Instituto, Jaume y La Llosa
+
+- **Zonas de instituto** dentro de las backrooms: paredes de azulejos (1 fila azul, 5 amarillas, 1 azul) y beige liso, techo de cuadrados, taquillas de colores y aulas con mesas, sillas y mesa del profesor. Ahí debes pulsar **R** (reír) cada 20 s o pierdes 10 de vida (aviso rojo arriba a la derecha).
+- Si te ríes **dentro de un aula**, aparece **Jaume** en la mesa del profesor: 4 s quieto y luego te persigue. Si te pilla, te enrolla con un cable RJ45 (lo ven todos) y te lleva a **La Llosa**.
+- **La Llosa**: pueblo low poly estilo GTA 3 en tercera persona, con las calles reales de OpenStreetMap. Hay una **palanca** al llegar (si la tiras, Jaume enrolla al instante a todos). Sigue las señales hasta el **Ayuntamiento** y coge el **certificado de prácticas** para volver todos a las backrooms. Solo hay perro (bark fart), conejo, **mocete moto** (50 de daño, se cala) y **fuet** (cura todo y te ralentiza 2 s).
+- **Gerard** (trompeta, 15 s, sin daño, cooldown 30 s), **pepinillos radiactivos** (todos los mobs aparecen cerca; aguanta 30 s y ganas una pieza) y el easter egg **67** en el chat (cooldown 2 s).
+- Sonidos pendientes de archivos reales: `67`, `trompeta`, `moto_rev`, `moto_stall`, `moto_hit`, `jaume`, `risa` (ahora suenan sintéticos; pon `public/assets/sfx/<nombre>.mp3` para sustituirlos).

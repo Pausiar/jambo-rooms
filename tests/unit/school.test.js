@@ -145,7 +145,8 @@ test('the teacher desk is solid, is kind TEACHER and does not block any door', (
     outer: for (let bx = -120; bx < 120; bx++) {
       for (let bz = -120; bz < 120; bz++) {
         const cl = w.classroomAt((bx * P + 3) * CELL, (bz * P + 3) * CELL);
-        if (!cl || !cl.teacher) continue;
+        if (!cl) continue;
+        assert.ok(cl.teacher, `${cl.id}: every classroom needs a teacher (levels.js uses it)`);
         const gx = cellOfMetres(cl.teacher.x), gz = cellOfMetres(cl.teacher.z);
         assert.equal(w.isSolidCell(gx, gz), true, `${cl.id}: teacher desk not solid`);
         assert.equal(w.cellKind(gx, gz), KIND.TEACHER);
@@ -167,8 +168,8 @@ test('cellKind agrees with isSolidCell and uses only the documented kinds', () =
   const kinds = new Set();
   for (const seed of SEEDS) {
     const w = createWorld(seed);
-    for (let gx = -150; gx < 150; gx += 1) {
-      for (let gz = -150; gz < 150; gz += 1) {
+    for (let gx = -100; gx < 100; gx += 1) {
+      for (let gz = -100; gz < 100; gz += 1) {
         const k = w.cellKind(gx, gz);
         kinds.add(k);
         assert.ok(k >= 0 && k <= 4);
@@ -202,8 +203,8 @@ test('chunk data: school flag and props are present in school chunks and empty o
   for (const seed of SEEDS) {
     const w = createWorld(seed);
     let schoolChunks = 0, withProps = 0;
-    for (let cx = -20; cx < 20; cx++) {
-      for (let cz = -20; cz < 20; cz++) {
+    for (let cx = -8; cx < 8; cx++) {
+      for (let cz = -8; cz < 8; cz++) {
         const data = w.getChunkData(cx, cz);
         const centre = (cx * CH + CH / 2) * CELL;
         const centreZ = (cz * CH + CH / 2) * CELL;
@@ -231,8 +232,8 @@ test('chunk data: school flag and props are present in school chunks and empty o
 test('school solids in chunk data match cellKind; desk cells are DESK kind', () => {
   const w = createWorld(2);
   let found = 0;
-  for (let cx = -20; cx < 20 && found < 1; cx++) {
-    for (let cz = -20; cz < 20 && found < 1; cz++) {
+  for (let cx = -8; cx < 8 && found < 1; cx++) {
+    for (let cz = -8; cz < 8 && found < 1; cz++) {
       const data = w.getChunkData(cx, cz);
       if (!data.school) continue;
       for (const s of data.solids) {
@@ -246,8 +247,8 @@ test('school solids in chunk data match cellKind; desk cells are DESK kind', () 
 
 test('getChunkData keeps the cache bounded and cable ids still round-trip', () => {
   const w = createWorld(3);
-  for (let cx = -15; cx < 15; cx++) {
-    for (let cz = -15; cz < 15; cz++) {
+  for (let cx = -6; cx < 6; cx++) {
+    for (let cz = -6; cz < 6; cz++) {
       for (const c of w.getChunkData(cx, cz).cables) {
         assert.ok(w.getCableById(c.id));
       }

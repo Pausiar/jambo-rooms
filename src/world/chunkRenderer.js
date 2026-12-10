@@ -253,8 +253,16 @@ export function createChunkRenderer(scene, world, tex) {
     clearPool();
   }
 
+  // Inactive (another dimension is shown): every loaded chunk and the pool lights are hidden.
+  let active = true;
+  function setActive(v) {
+    active = !!v;
+    for (const ch of chunks.values()) ch.group.visible = active;
+    if (!active) clearPool();
+  }
+
   function update(camX, camZ, dt, timeSec, radius) {
-    if (disposed) return;
+    if (disposed || !active) return;
     const step = Math.min(Math.max(dt || 0, 0), 0.1);
     const R = radius ?? CFG.RENDER_RADIUS_CHUNKS;
     const ccx = world.chunkOf(camX);
@@ -368,5 +376,5 @@ export function createChunkRenderer(scene, world, tex) {
     disposed = true;
   }
 
-  return { update, animateCable, getLoadedCables, nearestLight, setWorld, dispose };
+  return { setActive, update, animateCable, getLoadedCables, nearestLight, setWorld, dispose };
 }

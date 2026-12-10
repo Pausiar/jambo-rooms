@@ -195,8 +195,10 @@ export function createSchoolKit() {
     desk: sharedGeo(deskGeometry()),
     chair: sharedGeo(chairGeometry()),
     teacher: sharedGeo(teacherGeometry()),
-    boardSlate: sharedGeo(boardGeometries().slate),
-    boardFrame: sharedGeo(boardGeometries().frame),
+    ...(() => {
+      const b = boardGeometries();
+      return { boardSlate: sharedGeo(b.slate), boardFrame: sharedGeo(b.frame) };
+    })(),
     locker: sharedGeo(lockerGeometry()),
     materials: mats,
     dispose() {

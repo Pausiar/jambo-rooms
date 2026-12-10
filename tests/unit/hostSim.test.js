@@ -345,6 +345,7 @@ test('ink spawn rate over 1000 cable pulls is 0.5 +/- 0.05', () => {
   const { sim, clock, events } = makeSim();
   const h = sim.addPlayer('H');
   sim.startRound();
+  sim.world.isSchool = () => false; // the school laugh duty would kill the player over 50 simulated minutes
   const cable = findCable(sim.world);
   h.x = cable.x;
   h.z = cable.z;
