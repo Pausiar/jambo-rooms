@@ -10,6 +10,7 @@ import * as tex from '../world/textures.js';
 import { createWorld } from '../world/mapgen.js';
 import { createLlosaWorld } from '../world/llosaWorld.js';
 import { createLlosaRenderer } from '../render/llosaRenderer.js';
+import { createMinimap } from '../ui/minimap.js';
 import { createThirdPersonCamera } from '../player/thirdPerson.js';
 import { computePieces, piecesNear } from '../world/pieces.js';
 import { createController } from '../player/controller.js';
@@ -79,6 +80,7 @@ export function createClientGame({
   let dimLockUntil = 0;
   let llosaWorld = null;
   let llosaR = null;
+  let minimap = null;
   const chase = createThirdPersonCamera();
   const LLOSA_PROMPTS = { lever: 'Pulsa E para tirar de la palanca', cert: 'Pulsa E para coger el certificado de prácticas' };
 
@@ -691,8 +693,15 @@ export function createClientGame({
       camera.far = far + 60;
       camera.updateProjectionMatrix();
     }
-    if (dimLlosa) llosaR?.update(dt, tSec);
-    else chunks.update(camera.position.x, camera.position.z, dt, tSec, spectating ? CFG.SPECTATOR_RADIUS_CHUNKS : undefined);
+    if (dimLlosa) {
+      llosaR?.update(dt, tSec);
+      minimap ??= createMinimap(document.body);
+      minimap.setVisible(screen === 'game' && alive);
+      if (llosaWorld) minimap.update(llosaWorld.info, controller.state.x, controller.state.z, camera.rotation.y);
+    } else {
+      minimap?.setVisible(false);
+      chunks.update(camera.position.x, camera.position.z, dt, tSec, spectating ? CFG.SPECTATOR_RADIUS_CHUNKS : undefined);
+    }
     effects.update(dt, camera);
     entityAudio.sync(entsHere, null, dt);
     const fwdCam = forwardFromYawPitch(camera.rotation.y, camera.rotation.x);

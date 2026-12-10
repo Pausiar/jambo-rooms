@@ -491,6 +491,7 @@ function buildLayout(CELL) {
     buildings,
     trees,
     signs,
+    route: pathPts.filter((_, k) => k % 2 === 0 || k === pathPts.length - 1).map(([x, z]) => [r1(x), r1(z)]),
   };
   if (pathPts.length > 1) {
     const [ax, az] = pathPts[0], [bx, bz] = pathPts[1];
