@@ -20,6 +20,8 @@ export function createDirector(ctx) {
   let footActive = false;
   let preacherNextAt = 0;
   let preacherActive = false;
+  let valeNextAt = 0;
+  let valeActive = false;
   let wallAcc = 0;
   let rabbitAcc = 0;
   let vendAcc = 0;
@@ -34,6 +36,8 @@ export function createDirector(ctx) {
     footActive = false;
     preacherNextAt = cfg.PREACHER.FIRST_MS;
     preacherActive = false;
+    valeNextAt = cfg.VALE.FIRST_MS;
+    valeActive = false;
     wallAcc = 0;
     rabbitAcc = 0;
     vendAcc = 0;
@@ -154,6 +158,38 @@ export function createDirector(ctx) {
     }
   }
 
+  function spawnVale() {
+    const V = cfg.VALE;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return false;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, V.SPAWN_MIN, V.SPAWN_MAX);
+    if (!spot) return false;
+    const ent = ctx.spawnEntity('vale', {
+      x: spot.x,
+      z: spot.z,
+      ry: faceYaw(spot.x, spot.z, p.x, p.z),
+      targetPid: p.id,
+    });
+    return ent !== null;
+  }
+
+  function updateVale() {
+    const V = cfg.VALE;
+    if (ctx.entsOfKind('vale').length > 0) {
+      valeActive = true;
+      return;
+    }
+    if (valeActive) {
+      valeActive = false;
+      valeNextAt = elapsedMs + V.INTERVAL_MS;
+    }
+    if (elapsedMs >= valeNextAt) {
+      if (spawnVale()) valeActive = true;
+      else valeNextAt = elapsedMs + V.RETRY_MS;
+    }
+  }
+
   function spawnWallchar() {
     const W = cfg.WALLCHAR;
     const wallchars = ctx.entsOfKind('wallchar');
@@ -239,6 +275,7 @@ export function createDirector(ctx) {
     }
     updateFoot();
     updatePreacher();
+    updateVale();
     if (wallAcc >= cfg.WALLCHAR.CHECK_MS) {
       wallAcc -= cfg.WALLCHAR.CHECK_MS;
       spawnWallchar();

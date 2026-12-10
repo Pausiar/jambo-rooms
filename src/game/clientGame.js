@@ -8,7 +8,7 @@ import { createEffects } from '../render/effects.js';
 import { createChunkRenderer } from '../world/chunkRenderer.js';
 import * as tex from '../world/textures.js';
 import { createWorld } from '../world/mapgen.js';
-import { computePieces } from '../world/pieces.js';
+import { computePieces, piecesNear } from '../world/pieces.js';
 import { createController } from '../player/controller.js';
 import { createSpectator } from '../player/spectator.js';
 import { createInput } from '../player/input.js';
@@ -125,6 +125,7 @@ export function createClientGame({
     world = hostSim && hostSim.seed === seed ? hostSim.world : createWorld(seed, CFG);
     hook.world = world;
     pieces = computePieces(world, CFG);
+    frontierKey = null;
     if (chunks) chunks.setWorld(world);
     else chunks = createChunkRenderer(scene, world, chunkTex);
     controller = createController(world, CFG);
@@ -146,7 +147,22 @@ export function createClientGame({
     hideBuffHud();
   }
 
-  const uncollectedPieces = () => pieces.filter((p) => !gotSet.has(p.idx));
+  // First-ring pieces plus frontier copies near the player (cached per 3x3 region block).
+  let frontierKey = null;
+  let frontier = [];
+  const uncollectedPieces = () => {
+    const out = pieces.filter((p) => !gotSet.has(p.idx));
+    if (world && controller) {
+      const regM = CFG.PIECES.REGION;
+      const key = Math.floor(controller.state.x / regM) + ',' + Math.floor(controller.state.z / regM);
+      if (key !== frontierKey) {
+        frontierKey = key;
+        frontier = piecesNear(world, controller.state.x, controller.state.z, CFG);
+      }
+      for (const q of frontier) if (!gotSet.has(q.idx)) out.push(q);
+    }
+    return out;
+  };
 
   function resetEffects() {
     effects.clearAll();
@@ -574,7 +590,7 @@ export function createClientGame({
       spawn(kind, x, z) {
         if (!hostSim || !controller) return null;
         const extra = {};
-        if (kind === 'foot' || kind === 'preacher') extra.targetPid = localId;
+        if (kind === 'foot' || kind === 'preacher' || kind === 'vale') extra.targetPid = localId;
         if (kind === 'bond') extra.ownerPid = localId;
         if (kind === 'wallchar' || kind === 'vending') {
           if (x === undefined || z === undefined) {

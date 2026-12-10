@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as foot from '../../src/sim/entities/nutellaFoot.js';
+import * as vale from '../../src/sim/entities/vale.js';
 import * as preacher from '../../src/sim/entities/preacher.js';
 import * as wallchar from '../../src/sim/entities/wallChar.js';
 import * as bond from '../../src/sim/entities/bond.js';
@@ -15,7 +16,7 @@ const CELL = CFG.CELL;
 const DT = 0.1; // seconds per step
 const STEP_MS = DT * 1000;
 
-const MODULES = { bond, chaser, foot, wallchar, rabbit };
+const MODULES = { bond, chaser, foot, wallchar, rabbit, vale };
 
 // Fake SimContext: records emits and kills, keeps ents in a Map, manual clock in ms.
 function makeCtx(world, cfg = CFG, seed = 1234) {
@@ -29,6 +30,7 @@ function makeCtx(world, cfg = CFG, seed = 1234) {
     ents: new Map(),
     events: [],
     kills: [],
+    damages: [],
     killed: [],
     now() {
       return ctx.t;
@@ -46,6 +48,12 @@ function makeCtx(world, cfg = CFG, seed = 1234) {
     },
     emit(ev, toPid = null) {
       ctx.events.push({ ev, toPid, at: ctx.t });
+    },
+    damage(pid, amount, cause) {
+      const p = ctx.players.get(pid);
+      if (!p || !p.alive) return;
+      p.hp -= amount;
+      ctx.damages.push({ pid, amount, cause, at: ctx.t });
     },
     kill(pid, cause) {
       const p = ctx.players.get(pid);
@@ -607,4 +615,21 @@ test('preacher leaves when its target dies', () => {
   preacher.update(ent, DT, ctx);
   assert.equal(ent.s, 'leave');
   assert.equal(ctx.events.filter((e) => e.ev.e === 'veilHit').length, 0);
+});
+
+// ---- vale ------------------------------------------------------------------
+
+test('vale says vale / vale_vale while chasing, hurts its target once on touch and leaves', () => {
+  const ctx = makeCtx(world);
+  const pl = addPlayer(ctx, 'p1', PLAYER_X, 0, 0);
+  pl.hp = 100;
+  const ent = vale.create('v1', { x: NEAR_X, z: 0, targetPid: 'p1' }, ctx);
+  const removedAt = runUntilRemoved(ctx, ent, vale, CFG.VALE.LIFETIME_MS);
+  assert.notEqual(removedAt, null, 'vale is removed');
+  assert.equal(ctx.damages.length, 1);
+  assert.equal(ctx.damages[0].amount, CFG.VALE.DAMAGE);
+  assert.equal(ctx.damages[0].cause, 'vale');
+  const says = ctx.events.filter((e) => e.ev.e === 'sfx' && (e.ev.name === 'vale' || e.ev.name === 'vale_vale'));
+  assert.ok(says.length >= 1, 'says something');
+  assert.equal(pl.alive, true);
 });

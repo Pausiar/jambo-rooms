@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HostSim } from '../../src/sim/hostSim.js';
-import { computePieces } from '../../src/world/pieces.js';
+import { computePieces, piecesNear } from '../../src/world/pieces.js';
 import { CFG } from '../../src/config.js';
 import { dist2D } from '../../src/util/math.js';
 
@@ -272,6 +272,27 @@ test('pens pass through chasers', () => {
 });
 
 // ---- pieces ----------------------------------------------------------------
+
+test('frontier piece copies are collected by E and by walking over them; collecting marks the idx for the team', () => {
+  const { sim, events } = makeSim();
+  const h = sim.addPlayer('H', 'Ana');
+  sim.startRound();
+  let copy = null;
+  for (let r = 3; r < 12 && !copy; r++) {
+    for (const [sx, sz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) {
+      const list = piecesNear(sim.world, sx * CFG.PIECES.REGION + 50, sz * CFG.PIECES.REGION + 50);
+      if (list.length) { copy = list[0]; break; }
+    }
+  }
+  assert.ok(copy, 'a frontier copy exists');
+  h.x = copy.x + 2;
+  h.z = copy.z;
+  sim.handleMessage('H', { t: 'interact', target: copy.id });
+  assert.ok(sim.collected.has(copy.idx), 'E collects a frontier copy');
+  assert.equal(byType(events, 'pieceCollected').length, 1);
+  sim.handleMessage('H', { t: 'interact', target: 'pc_99_1_1' });
+  assert.equal(sim.collected.size, 1, 'a bogus id does nothing');
+});
 
 test('E interact collects a piece within INTERACT_RANGE + 1, and not one out of range', () => {
   const { sim, events } = makeSim();

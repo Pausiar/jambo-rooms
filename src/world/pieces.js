@@ -1,6 +1,6 @@
 // Piece placement (PLAN2 B.2). Pure and deterministic for world.seed; no DOM work.
 import { CFG } from '../config.js';
-import { mulberry32 } from '../util/rng.js';
+import { mulberry32, hash32, rand01 } from '../util/rng.js';
 import { clamp, dist2D } from '../util/math.js';
 
 const FALLBACK_RADIUS = 25;
@@ -138,6 +138,67 @@ export function computePieces(world, cfg = CFG) {
       x: center(cell.gx),
       z: center(cell.gz),
     });
+  }
+  return out;
+}
+
+// ---- Frontier pieces ----------------------------------------------------------------------
+// The first N pieces (computePieces) sit inside RING_MAX. Beyond that ring the world is cut into
+// REGION-metre squares and every region may hold extra copies of any piece, decided by a hash of
+// (seed, region, idx). Picking up ANY copy collects that piece for the whole team, so clients only
+// show copies of pieces the team does not have yet. Pure and deterministic for world.seed.
+
+const regionCache = new WeakMap(); // world -> Map('rx,rz' -> instances[])
+
+export function regionPieces(world, rx, rz, cfg = CFG) {
+  let cache = regionCache.get(world);
+  if (!cache) { cache = new Map(); regionCache.set(world, cache); }
+  const key = rx + ',' + rz;
+  const hit = cache.get(key);
+  if (hit) return hit;
+
+  const P = cfg.PIECES;
+  const CELL = cfg.CELL;
+  const regM = P.REGION;
+  const cx = (rx + 0.5) * regM;
+  const cz = (rz + 0.5) * regM;
+  const out = [];
+  if (Math.hypot(cx, cz) >= P.RING_MAX) {
+    const cellsPer = Math.round(regM / CELL);
+    const open = (gx, gz) => !world.isSolidCell(gx, gz);
+    for (let idx = 0; idx < P.LIST.length; idx++) {
+      if (rand01(world.seed, rx, rz, 0x7100 + idx) >= P.FRONTIER_PROB) continue;
+      const rng = mulberry32(hash32(world.seed, rx, rz, 0x7200 + idx));
+      for (let t = 0; t < P.REGION_TRIES; t++) {
+        const gx = rx * cellsPer + Math.floor(rng() * cellsPer);
+        const gz = rz * cellsPer + Math.floor(rng() * cellsPer);
+        if (!open(gx, gz) || !open(gx + 1, gz) || !open(gx - 1, gz) || !open(gx, gz + 1) || !open(gx, gz - 1)) continue;
+        const entry = P.LIST[idx];
+        out.push({
+          idx,
+          id: `pc_${idx}_${rx}_${rz}`,
+          key: entry.key,
+          name: entry.name,
+          img: entry.img,
+          x: (gx + 0.5) * CELL,
+          z: (gz + 0.5) * CELL,
+        });
+        break;
+      }
+    }
+  }
+  cache.set(key, out);
+  return out;
+}
+
+/** Frontier copies in the 3x3 regions around (x,z). */
+export function piecesNear(world, x, z, cfg = CFG) {
+  const regM = cfg.PIECES.REGION;
+  const rx = Math.floor(x / regM);
+  const rz = Math.floor(z / regM);
+  const out = [];
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) out.push(...regionPieces(world, rx + dx, rz + dz, cfg));
   }
   return out;
 }

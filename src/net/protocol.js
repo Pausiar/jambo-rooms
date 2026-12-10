@@ -55,6 +55,7 @@ export const EV = Object.freeze({
 // Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
 //   foot     s: walk|leave
 //   preacher s: walk|leave
+//   vale     s: walk|leave
 //   wallchar s: idle|used, ry = wall-facing yaw
 //   bond     s: follow|shoot|leave, o = owner pid
 //   rabbit   s: idle|active|done (idle = masked, active = unmasked and making noise,

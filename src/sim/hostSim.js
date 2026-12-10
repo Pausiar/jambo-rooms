@@ -5,7 +5,7 @@
 // objects passed to onEvent callbacks as (ev, toPid|null).
 import { CFG } from '../config.js';
 import { createWorld } from '../world/mapgen.js';
-import { computePieces } from '../world/pieces.js';
+import { computePieces, piecesNear } from '../world/pieces.js';
 import { mulberry32 } from '../util/rng.js';
 import { clamp, dist2D, normalize, forwardFromYawPitch } from '../util/math.js';
 import { EV, MSG, r2, sanitizeChat } from '../net/protocol.js';
@@ -17,6 +17,7 @@ import * as inkMod from './entities/inkThrower.js';
 import * as dogMod from './entities/dog.js';
 import * as footMod from './entities/nutellaFoot.js';
 import * as preacherMod from './entities/preacher.js';
+import * as valeMod from './entities/vale.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
 import * as rabbitMod from './entities/rabbit.js';
@@ -46,6 +47,7 @@ export class HostSim {
       dog: dogMod,
       foot: footMod,
       preacher: preacherMod,
+      vale: valeMod,
       wallchar: wallMod,
       bond: bondMod,
       rabbit: rabbitMod,
@@ -396,8 +398,10 @@ export class HostSim {
   }
 
   _onPiece(p, target) {
-    const idx = Number(target.slice(3));
-    const piece = Number.isInteger(idx) ? this.pieces[idx] : undefined;
+    // 'pc_<idx>' is a first-ring piece; 'pc_<idx>_<rx>_<rz>' is a frontier copy.
+    const idx = Number(target.split('_')[1]);
+    let piece = Number.isInteger(idx) && target === 'pc_' + idx ? this.pieces[idx] : undefined;
+    if (!piece && Number.isInteger(idx)) piece = piecesNear(this.world, p.x, p.z, this.cfg).find((q) => q.id === target);
     if (!piece) return;
     if (dist2D(p.x, p.z, piece.x, piece.z) > this.cfg.INTERACT_RANGE + 1) return;
     this._collectPiece(p, idx);
@@ -521,6 +525,10 @@ export class HostSim {
         const piece = this.pieces[idx];
         if (this.collected.has(idx)) continue;
         if (dist2D(p.x, p.z, piece.x, piece.z) <= R) this._collectPiece(p, idx);
+      }
+      for (const q of piecesNear(this.world, p.x, p.z, this.cfg)) {
+        if (this.collected.has(q.idx)) continue;
+        if (dist2D(p.x, p.z, q.x, q.z) <= R) this._collectPiece(p, q.idx);
       }
     }
   }

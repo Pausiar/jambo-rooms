@@ -26,7 +26,8 @@ const IMG = {
   chaser: `${import.meta.env.BASE_URL}assets/img/godzilla-chaser.webp`,
   dog: `${import.meta.env.BASE_URL}assets/img/dog.png`,
   foot: `${import.meta.env.BASE_URL}assets/img/nutella-foot.webp`,
-  preacher: `${import.meta.env.BASE_URL}assets/img/preacher.png`,
+  preacher: `${import.meta.env.BASE_URL}assets/img/preacher.webp`,
+  vale: `${import.meta.env.BASE_URL}assets/img/vale.webp`,
   wallchar: `${import.meta.env.BASE_URL}assets/img/wall-whatsapp.webp`,
   bond: `${import.meta.env.BASE_URL}assets/img/bond007.png`,
   rabbitIdle: `${import.meta.env.BASE_URL}assets/img/rabbit-masked.png`,
@@ -42,6 +43,7 @@ const BILLBOARD_H = { ink: 1.8, chaser: 2.8, dog: 0.7 };
 const FITTED = {
   foot: [CFG.FOOT.HEIGHT, CFG.FOOT.HEIGHT],
   preacher: [CFG.PREACHER.HEIGHT, CFG.PREACHER.HEIGHT],
+  vale: [CFG.VALE.HEIGHT, CFG.VALE.HEIGHT],
   wallchar: [2.8, CFG.WALLCHAR.HEIGHT],
   bond: [CFG.BOND.FIT_W, CFG.BOND.FIT_H],
   rabbit: [1.2, 1.2],
@@ -240,6 +242,10 @@ export function createEntityViews(scene, tex) {
       mesh.rotation.z = 0.12 * Math.sin(entry.age * TAU * 2);
       mesh.position.y = 0.04 * (0.5 + 0.5 * Math.sin(entry.age * TAU * 2));
       mesh.material.opacity = state === 'leave' ? 1 - clamp01(t / CFG.FOOT.LEAVE_MS) : 1;
+    } else if (entry.kind === 'vale') {
+      mesh.rotation.z = 0.1 * Math.sin(entry.age * TAU * 2.5);
+      mesh.position.y = 0.05 * (0.5 + 0.5 * Math.sin(entry.age * TAU * 2.5));
+      mesh.material.opacity = state === 'leave' ? 1 - clamp01(t / CFG.VALE.LEAVE_MS) : 1;
     } else if (entry.kind === 'preacher') {
       mesh.rotation.z = 0.06 * Math.sin(entry.age * TAU * 1.2);
       mesh.position.y = 0.03 * (0.5 + 0.5 * Math.sin(entry.age * TAU * 1.2));

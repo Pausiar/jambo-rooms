@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../../src/world/mapgen.js';
-import { computePieces } from '../../src/world/pieces.js';
+import { computePieces, regionPieces, piecesNear } from '../../src/world/pieces.js';
 import { findPath } from '../../src/world/pathfind.js';
 import { CFG } from '../../src/config.js';
 
@@ -98,4 +98,32 @@ test('computePieces runs in < 150 ms per call', () => {
     const ms = performance.now() - t0;
     assert.ok(ms < 150, `seed ${s} took ${ms.toFixed(1)} ms`);
   }
+});
+
+test('frontier pieces: none inside the first ring, deterministic, valid cells, ids carry the region', () => {
+  const w = createWorld(7);
+  const R = P.REGION;
+  let total = 0;
+  for (let rx = -8; rx <= 8; rx++) {
+    for (let rz = -8; rz <= 8; rz++) {
+      const a = regionPieces(w, rx, rz);
+      const b = regionPieces(createWorld(7), rx, rz);
+      assert.deepEqual(a, b, 'deterministic');
+      const cx = (rx + 0.5) * R;
+      const cz = (rz + 0.5) * R;
+      if (Math.hypot(cx, cz) < P.RING_MAX) assert.equal(a.length, 0, 'none inside the ring');
+      for (const q of a) {
+        total++;
+        assert.ok(q.id.startsWith('pc_' + q.idx + '_'));
+        assert.ok(q.idx >= 0 && q.idx < N);
+        assert.equal(Math.floor(q.x / R), rx);
+        assert.equal(Math.floor(q.z / R), rz);
+        const gx = Math.floor(q.x / CFG.CELL);
+        const gz = Math.floor(q.z / CFG.CELL);
+        assert.equal(w.isSolidCell(gx, gz), false);
+      }
+    }
+  }
+  assert.ok(total > 10, 'a decent number of copies exist beyond the ring: ' + total);
+  assert.ok(piecesNear(w, 600, 600).length > 0 || piecesNear(w, -600, 400).length > 0);
 });
