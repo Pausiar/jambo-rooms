@@ -394,3 +394,73 @@ test('chaser director: first spawn at FIRST_SPAWN_MS, not before', () => {
   sim.step(2);
   assert.equal(chasers.length, 1, 'one chaser at the first spawn time');
 });
+
+test('registry maps foot, wallchar, bond and rabbit to their modules', () => {
+  const real = new HostSim({ seed: 42, now: () => 0 });
+  assert.equal(real.modules.foot.KIND, 'foot');
+  assert.equal(real.modules.wallchar.KIND, 'wallchar');
+  assert.equal(real.modules.bond.KIND, 'bond');
+  assert.equal(real.modules.rabbit.KIND, 'rabbit');
+
+  const { sim } = makeSim();
+  for (const k of ['foot', 'wallchar', 'bond', 'rabbit']) assert.ok(sim.modules[k], k);
+});
+
+test('wallchar interact: range is INTERACT_RANGE + INTERACT_SLACK and uses the dog cooldown', () => {
+  const calls = [];
+  const clock = { t: 0 };
+  const entityModules = {
+    ...fakeEntities(),
+    wallchar: fakeModule('wallchar', {
+      onInteract(ent, pid) {
+        calls.push({ id: ent.id, pid });
+      },
+    }),
+  };
+  const sim = new HostSim({ seed: 42, now: () => clock.t, entityModules });
+  const h = sim.addPlayer('H');
+  sim.startRound();
+  h.x = 1;
+  h.z = 1;
+
+  const near = sim.debugSpawn('wallchar', 1 + 3.9, 1); // limit is 2.5 + 1.5 = 4.0
+  clock.t += 1000;
+  sim.handleMessage('H', { t: 'interact', target: near.id });
+  assert.deepEqual(calls, [{ id: near.id, pid: 'H' }]);
+
+  clock.t += 100; // inside INTERACT_COOLDOWN_MS
+  sim.handleMessage('H', { t: 'interact', target: near.id });
+  assert.equal(calls.length, 1, 'cooldown blocks a second interact');
+
+  const far = sim.debugSpawn('wallchar', 1 + 4.5, 1);
+  clock.t += 1000;
+  sim.handleMessage('H', { t: 'interact', target: far.id });
+  assert.equal(calls.length, 1, 'out of range does nothing');
+});
+
+test('rabbit interact: range is INTERACT_RANGE + INTERACT_RANGE_BONUS, the module decides the rest', () => {
+  const calls = [];
+  const clock = { t: 0 };
+  const entityModules = {
+    ...fakeEntities(),
+    rabbit: fakeModule('rabbit', {
+      onInteract(ent, pid) {
+        calls.push(pid);
+      },
+    }),
+  };
+  const sim = new HostSim({ seed: 42, now: () => clock.t, entityModules });
+  const h = sim.addPlayer('H');
+  sim.startRound();
+  h.x = 1;
+  h.z = 1;
+
+  const r = sim.debugSpawn('rabbit', 1 + 3.4, 1); // limit is 2.5 + 1 = 3.5
+  sim.handleMessage('H', { t: 'interact', target: r.id });
+  sim.handleMessage('H', { t: 'interact', target: r.id });
+  assert.deepEqual(calls, ['H', 'H'], 'no host-side cooldown; the rabbit module enforces once per player');
+
+  const far = sim.debugSpawn('rabbit', 1 + 3.7, 1);
+  sim.handleMessage('H', { t: 'interact', target: far.id });
+  assert.equal(calls.length, 2, 'out of range does nothing');
+});

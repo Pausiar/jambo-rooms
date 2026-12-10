@@ -338,7 +338,11 @@ test('a bond shoots a chaser in line of sight at 15 m, then kills it at about KI
   const c = chaser.create('g1', { x: pair.bx, z: pair.bz }, ctx);
   ctx.ents.set('g1', c);
 
-  tick(ctx, b, bond, 1200);
+  // Run only until the kill, so the bond's position reflects its time as a shooter.
+  for (let i = 0; i < 15 && ctx.killed.length === 0; i++) {
+    ctx.t += STEP_MS;
+    bond.update(b, DT, ctx);
+  }
 
   const shots = ctx.events.filter((e) => e.ev.e === 'shot');
   assert.ok(shots.length >= 2, `several shots before the kill, got ${shots.length}`);
@@ -386,14 +390,13 @@ test('a bond leaves when its owner dies and is removed after LEAVE_MS', () => {
   const p = addPlayer(ctx, 'p1', -2, 0, 0);
   const ent = bond.create('b1', { x: -4, z: 2, ownerPid: 'p1' }, ctx);
 
+  // Owner dies at ctx.t = 0; the bond starts leaving on that same update.
   p.alive = false;
   assert.equal(bond.update(ent, DT, ctx), true);
   assert.equal(ent.s, 'leave');
 
   const removedAt = runUntilRemoved(ctx, ent, bond, 2000);
-  assert.notEqual(removedAt, null);
-  const leftAt = removedAt - STEP_MS * 1; // the first leave tick ran at ctx.t - STEP_MS
-  assert.ok(leftAt >= CFG.BOND.LEAVE_MS - STEP_MS && leftAt <= CFG.BOND.LEAVE_MS + 2 * STEP_MS);
+  assert.equal(removedAt, CFG.BOND.LEAVE_MS, 'removed exactly after LEAVE_MS');
 });
 
 test('a bond leaves when its lifetime is over', () => {
