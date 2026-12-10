@@ -273,6 +273,55 @@ const RECIPES = {
     },
   },
 
+  // Placeholder sounds: drop real files in public/assets/sfx/<name>.mp3 to replace them.
+  risa: {
+    dur: 0.9,
+    build(ctx, out) {
+      for (let i = 0; i < 5; i++) tone(ctx, out, 'sawtooth', 380 - i * 25, i * 0.16, i * 0.16 + 0.12, 0.3, 0.01);
+    },
+  },
+  '67': {
+    dur: 0.8,
+    build(ctx, out) {
+      tone(ctx, out, 'square', 440, 0, 0.18, 0.4, 0.005);
+      tone(ctx, out, 'square', 523, 0.22, 0.6, 0.4, 0.005);
+    },
+  },
+  trompeta: {
+    dur: 1.2,
+    build(ctx, out) {
+      tone(ctx, out, 'sawtooth', 233, 0, 0.5, 0.4, 0.04);
+      tone(ctx, out, 'sawtooth', 311, 0.55, 1.15, 0.4, 0.04);
+      tone(ctx, out, 'square', 233, 0, 0.5, 0.12, 0.04);
+    },
+  },
+  moto_rev: {
+    dur: 1.2,
+    build(ctx, out) {
+      for (let i = 0; i < 8; i++) tone(ctx, out, 'sawtooth', 90 + i * 22, i * 0.14, i * 0.14 + 0.14, 0.35, 0.01);
+    },
+  },
+  moto_stall: {
+    dur: 0.6,
+    build(ctx, out) {
+      tone(ctx, out, 'sawtooth', 200, 0, 0.5, 0.35, 0.01);
+      tone(ctx, out, 'sawtooth', 60, 0.1, 0.55, 0.3, 0.01);
+    },
+  },
+  moto_hit: {
+    dur: 0.4,
+    build(ctx, out) {
+      tone(ctx, out, 'square', 90, 0, 0.3, 0.6, 0.002);
+    },
+  },
+  jaume: {
+    dur: 0.7,
+    build(ctx, out) {
+      tone(ctx, out, 'sine', 130, 0, 0.6, 0.5, 0.02);
+      tone(ctx, out, 'sine', 97, 0.15, 0.65, 0.5, 0.02);
+    },
+  },
+
   whatsapp: {
     dur: 0.35,
     build(ctx, out) {

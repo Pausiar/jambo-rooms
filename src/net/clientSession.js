@@ -236,6 +236,10 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
     },
 
     // Sends a chat line. Returns false (and sends nothing) when the sanitized text is empty.
+    sendLaugh() {
+      send({ t: MSG.LAUGH });
+    },
+
     sendChat(text) {
       const clean = sanitizeChat(text);
       if (!clean) return false;
@@ -303,7 +307,7 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
       .filter((p) => lp.has(p.id))
       .map((p) => {
         const l = lp.get(p.id);
-        return { ...p, hp: l.hp, alive: l.alive, item: l.item, vl: l.vl ?? 0, mn: l.mn ?? 0, hd: l.hd ?? 0, fc: l.fc, pt: l.pt ?? 0, tl: l.tl ?? 0 };
+        return { ...p, hp: l.hp, alive: l.alive, item: l.item, vl: l.vl ?? 0, mn: l.mn ?? 0, hd: l.hd ?? 0, fc: l.fc, pt: l.pt ?? 0, tl: l.tl ?? 0, dm: l.dm ?? 0, wr: l.wr ?? 0, lq: l.lq ?? -1, pk: l.pk ?? 0 };
       });
     return view;
   }

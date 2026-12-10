@@ -1,6 +1,6 @@
 export const CFG = {
   CELL:2, CHUNK_CELLS:16, WALL_H:3, ROOM_PERIOD:6, HALL_REGION:24, SAFE_RADIUS_CELLS:3,
-  RENDER_RADIUS_CHUNKS:2, SPECTATOR_RADIUS_CHUNKS:5, SPECTATOR_FOG_NEAR:20, SPECTATOR_FOG_FAR:110, FOG_NEAR:3, FOG_FAR:30, FOG_COLOR:0x15130a, AMBIENT:0.2, SPECTATOR_AMBIENT:0.5, RENDER_SCALE:0.62, LIGHT_POOL:6,
+  RENDER_RADIUS_CHUNKS:2, SPECTATOR_RADIUS_CHUNKS:5, SPECTATOR_FOG_NEAR:20, SPECTATOR_FOG_FAR:110, FOG_NEAR:2, FOG_FAR:24, FOG_COLOR:0x15130a, AMBIENT:0.1, SPECTATOR_AMBIENT:0.5, RENDER_SCALE:0.62, LIGHT_POOL:6,
   PLAYER_RADIUS:0.3, EYE_H:1.6, WALK_SPEED:4, RUN_SPEED:7, MAX_HP:100, MAX_PLAYERS:8,
   MOUSE_SENS:0.0022, PITCH_LIMIT:1.45,
   SIM_HZ:30, SNAP_HZ:15, INPUT_HZ:20, INTERP_DELAY_MS:120, PING_MS:2000,
@@ -18,7 +18,7 @@ export const CFG = {
   CUSHION:{SPEED:18, AOE_RADIUS:4, AOE_DAMAGE:0, AOE_KNOCKBACK:0, FX_MS:900},
   PROJ:{MAX_LIFE_MS:5000, SUBSTEP_M:0.25, OWNER_GRACE_MS:200},
   PLAYER_COLORS:['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#bfef45'],
-  SFX:['clock','helicopter','godzilla','bark_fart','explosion','hum','whatsapp','shot','nutella','fanta','bocata','profeta','vale','vale_vale','monster'],
+  SFX:['clock','helicopter','godzilla','bark_fart','explosion','hum','whatsapp','shot','nutella','fanta','bocata','profeta','vale','vale_vale','monster','risa','67','trompeta','moto_rev','moto_stall','moto_hit','jaume'],
   ICE_SERVERS:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'},
                // Public relay (TURN) so players behind strict NAT / mobile networks can still connect.
                {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}],
@@ -40,6 +40,10 @@ export const CFG = {
          REPATH_MS:500, PATH_MAX_NODES:3000, HEIGHT:2.0 },
   LOCKER:{ MAX:3, CHECK_MS:15000, SPAWN_CHANCE:0.6, SPAWN_MIN:8, SPAWN_MAX:35, AVOID_R:15, DESPAWN_DIST:100,
            HIDE_MS:12000, COOLDOWN_MS:15000, PLAYER_COOLDOWN_MS:5000, INTERACT_SLACK:1.5, WIDTH:0.9, HEIGHT:2.0, DEPTH:0.55 },
+  GERARD:{ FIRST_MS:50000, COOLDOWN_MS:30000, LIFETIME_MS:15000, SPAWN_MIN:6, SPAWN_MAX:12 },
+  MOTO:{ MAX:1, CHECK_MS:20000, SPAWN_CHANCE:0.8, SPAWN_MIN:35, SPAWN_MAX:60 },
+  FUET:{ MAX:5, CHECK_MS:8000, SPAWN_MIN:6, SPAWN_MAX:30, AVOID_R:8, DESPAWN_DIST:90, LIFETIME_MS:180000 },
+  PEPINILLOS:{ MAX:1, CHECK_MS:30000, SPAWN_CHANCE:0.4, SPAWN_MIN:10, SPAWN_MAX:40, DESPAWN_DIST:100, LIFETIME_MS:240000 },
   TORCH:{ MAX:3, CHECK_MS:8000, SPAWN_CHANCE:0.9, SPAWN_MIN:6, SPAWN_MAX:35, DESPAWN_DIST:100, LIFETIME_MS:240000,
           INTERACT_SLACK:1, BASE_Y:0.35, RANGE:30, DARK_ZONE:48, DARK_PROB:0.14, FLICKER_PROB:0.2 },
   MONSTER:{ MAX:1, CHECK_MS:25000, SPAWN_CHANCE:0.5, SPAWN_CHANCE_DEAD:1, SPAWN_MIN:10, SPAWN_MAX:45, DESPAWN_DIST:100,

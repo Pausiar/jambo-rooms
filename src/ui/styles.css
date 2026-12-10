@@ -820,3 +820,8 @@
 .jr-points { position: absolute; left: 12px; bottom: 74px; padding: 3px 9px; background: rgba(0,0,0,.55); color: #ffd36b; font: 700 14px monospace; border-radius: 4px; }
 .jr-torch { position: absolute; left: 12px; bottom: 104px; padding: 3px 9px; background: rgba(0,0,0,.55); color: #ddd; font: 600 13px monospace; border-radius: 4px; }
 .jr-torch-on { color: #fff2a8; }
+
+.jr-notices { position: absolute; top: 70px; right: 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 46vw; }
+.jr-notice { padding: 5px 11px; border-radius: 4px; font: 700 14px monospace; background: rgba(0,0,0,.6); color: #e8e8e8; }
+.jr-notice-red { color: #ff4d4d; border: 1px solid #ff4d4d; background: rgba(40,0,0,.65); }
+.jr-notice-green { color: #7dff6a; border: 1px solid #3fb534; }

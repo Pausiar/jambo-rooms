@@ -371,7 +371,7 @@ test('snapshot and welcome carry the session contract fields', () => {
 
   const snap = sim.buildSnapshot();
   assert.equal(snap.players.length, 2);
-  assert.deepEqual(Object.keys(snap.players[0]).sort(), ['alive', 'fc', 'hd', 'hp', 'id', 'item', 'mn', 'pitch', 'pt', 'tl', 'vl', 'x', 'yaw', 'z']);
+  assert.deepEqual(Object.keys(snap.players[0]).sort(), ['alive', 'dm', 'fc', 'hd', 'hp', 'id', 'item', 'lq', 'mn', 'pitch', 'pk', 'pt', 'tl', 'vl', 'wr', 'x', 'yaw', 'z']);
   assert.ok(Array.isArray(snap.ents));
   assert.ok(Array.isArray(snap.projs));
 

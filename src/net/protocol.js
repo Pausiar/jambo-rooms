@@ -13,6 +13,7 @@ export const MSG = Object.freeze({
   RESTART: 'restart',
   PING: 'ping',
   CHAT: 'chat',
+  LAUGH: 'laugh',
   // host -> client
   WELCOME: 'welcome',
   REJECT: 'reject',
@@ -169,6 +170,7 @@ export function validateClientMsg(msg) {
       return isVec3(msg.o) && isVec3(msg.d);
     case MSG.START:
     case MSG.RESTART:
+    case MSG.LAUGH:
       return true;
     case MSG.PING:
       return isNum(msg.c);

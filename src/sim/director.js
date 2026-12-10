@@ -29,6 +29,14 @@ export function createDirector(ctx) {
   let radaAcc = 0;
   let monsterAcc = 0;
   let torchAcc = 0;
+  let pickleAcc = 0;
+  let gerardNextAt = 0;
+  let gerardActive = false;
+  // La Llosa accumulators.
+  let lDogAcc = 0;
+  let lRabbitAcc = 0;
+  let motoAcc = 0;
+  let fuetAcc = 0;
   let lockerAcc = 0;
 
   function reset() {
@@ -49,6 +57,13 @@ export function createDirector(ctx) {
     radaAcc = 0;
     monsterAcc = 0;
     torchAcc = 0;
+    pickleAcc = 0;
+    gerardNextAt = cfg.GERARD?.FIRST_MS ?? 50000;
+    gerardActive = false;
+    lDogAcc = 0;
+    lRabbitAcc = 0;
+    motoAcc = 0;
+    fuetAcc = 0;
     lockerAcc = 0;
     anchors.clear();
     travelCoolMs = 0;
@@ -312,6 +327,99 @@ export function createDirector(ctx) {
     if (spot) ctx.spawnEntity('torch', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
   }
 
+  // Radioactive pickle jar: rare, one at a time. Cap check before any rng draw.
+  function spawnPickle() {
+    const K = cfg.PEPINILLOS;
+    if (!K || !ctx.hasModule?.('pepinillos')) return;
+    if (nearOf('pepinillos').length >= K.MAX) return;
+    if (ctx.rng() >= K.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, K.SPAWN_MIN, K.SPAWN_MAX);
+    if (spot) ctx.spawnEntity('pepinillos', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+  }
+
+  // Gerard the trumpet player: one at a time, 15 s on stage, COOLDOWN_MS between appearances.
+  function updateGerard() {
+    const G = cfg.GERARD;
+    if (!G || !ctx.hasModule?.('gerard')) return;
+    if (ctx.entsOfKind('gerard').length > 0) {
+      gerardActive = true;
+      return;
+    }
+    if (gerardActive) {
+      gerardActive = false;
+      gerardNextAt = elapsedMs + G.COOLDOWN_MS;
+    }
+    if (elapsedMs < gerardNextAt) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, G.SPAWN_MIN, G.SPAWN_MAX);
+    if (!spot) {
+      gerardNextAt = elapsedMs + 2000;
+      return;
+    }
+    ctx.spawnEntity('gerard', { x: spot.x, z: spot.z, ry: faceYaw(spot.x, spot.z, p.x, p.z), targetPid: p.id });
+  }
+
+  // ---- La Llosa (runs with ctx.dim === 'llosa') ----
+  function spawnMoto() {
+    const M = cfg.MOTO;
+    if (!M || !ctx.hasModule?.('moto')) return;
+    if (nearOf('moto').length >= M.MAX) return;
+    if (ctx.rng() >= M.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, M.SPAWN_MIN, M.SPAWN_MAX);
+    if (spot) ctx.spawnEntity('moto', { x: spot.x, z: spot.z, ry: faceYaw(spot.x, spot.z, p.x, p.z), targetPid: p.id });
+  }
+
+  function spawnFuet() {
+    const B = cfg.FUET;
+    if (!B || !ctx.hasModule?.('fuet')) return;
+    const fuets = nearOf('fuet');
+    if (fuets.length >= B.MAX) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const avoid = fuets.map((b) => ({ x: b.x, z: b.z, r: B.AVOID_R }));
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, B.SPAWN_MIN, B.SPAWN_MAX, { avoid });
+    if (spot) ctx.spawnEntity('fuet', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+  }
+
+  function updateLlosa(dt) {
+    if (ctx.alivePlayers().length === 0) return;
+    const dtMs = dt * 1000;
+    lDogAcc += dtMs;
+    lRabbitAcc += dtMs;
+    motoAcc += dtMs;
+    fuetAcc += dtMs;
+    if (lDogAcc >= DOG_CHECK_MS) {
+      lDogAcc -= DOG_CHECK_MS;
+      spawnDog();
+    }
+    if (lRabbitAcc >= cfg.RABBIT.SPAWN_INTERVAL_MS) {
+      lRabbitAcc -= cfg.RABBIT.SPAWN_INTERVAL_MS;
+      spawnRabbit();
+    }
+    if (cfg.MOTO && motoAcc >= cfg.MOTO.CHECK_MS) {
+      motoAcc -= cfg.MOTO.CHECK_MS;
+      spawnMoto();
+    }
+    if (cfg.FUET && fuetAcc >= cfg.FUET.CHECK_MS) {
+      fuetAcc -= cfg.FUET.CHECK_MS;
+      spawnFuet();
+    }
+    pickleAcc += dtMs;
+    if (cfg.PEPINILLOS && pickleAcc >= cfg.PEPINILLOS.CHECK_MS) {
+      pickleAcc -= cfg.PEPINILLOS.CHECK_MS;
+      spawnPickle();
+    }
+  }
+
   // Monster Mango Loco pickup. Likelier while somebody is down. Cap check before any rng draw.
   function spawnMonster() {
     const M = cfg.MONSTER;
@@ -383,6 +491,7 @@ export function createDirector(ctx) {
     }
     updateFoot();
     updatePreacher();
+    updateGerard();
     updateVale();
     if (wallAcc >= cfg.WALLCHAR.CHECK_MS) {
       wallAcc -= cfg.WALLCHAR.CHECK_MS;
@@ -399,6 +508,13 @@ export function createDirector(ctx) {
     if (lockerAcc >= cfg.LOCKER.CHECK_MS) {
       lockerAcc -= cfg.LOCKER.CHECK_MS;
       spawnLocker();
+    }
+    if (cfg.PEPINILLOS) {
+      pickleAcc += dtMs;
+      if (pickleAcc >= cfg.PEPINILLOS.CHECK_MS) {
+        pickleAcc -= cfg.PEPINILLOS.CHECK_MS;
+        spawnPickle();
+      }
     }
     if (torchAcc >= cfg.TORCH.CHECK_MS) {
       torchAcc -= cfg.TORCH.CHECK_MS;
@@ -419,5 +535,5 @@ export function createDirector(ctx) {
   }
 
   reset();
-  return { update, reset };
+  return { update, updateLlosa, reset };
 }

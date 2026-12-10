@@ -405,7 +405,20 @@ export function createEntityViews(scene, tex) {
     beam.position.set(0, 1.35, -0.2);
     beam.visible = false;
     root.add(beam);
-    return { key: playerKey(p), root, avatar, tag, beam, dm: true, prev: null, speed: 0 };
+    // RJ45 cable wrapped around the body (Jaume's catch).
+    const wrap = new THREE.Group();
+    const ringGeo = new THREE.TorusGeometry(0.34, 0.035, 6, 14);
+    ringGeo.userData.shared = true;
+    const ringMat = new THREE.MeshLambertMaterial({ color: 0x2a6fd6 });
+    for (let i = 0; i < 7; i++) {
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2 + (i % 2 ? 0.25 : -0.25);
+      ring.position.y = 0.35 + i * 0.22;
+      wrap.add(ring);
+    }
+    wrap.visible = false;
+    root.add(wrap);
+    return { key: playerKey(p), root, avatar, tag, beam, wrap, dm: true, prev: null, speed: 0 };
   }
 
   function playerKey(p) {
@@ -548,6 +561,7 @@ export function createEntityViews(scene, tex) {
       setDowned(entry.avatar, p.alive === false);
       entry.root.rotation.y = p.alive === false ? (p.yaw ?? 0) : (p.yaw ?? 0);
       setBurka(entry.avatar, p.alive !== false && p.vl === 1);
+      entry.wrap.visible = p.wr === 1;
       entry.beam.visible = p.alive !== false && p.tl === 2;
       entry.beam.rotation.x = p.pitch ?? 0;
       trackPlayerSpeed(entry, p.x, p.z, step);

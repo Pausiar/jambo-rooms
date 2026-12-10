@@ -61,6 +61,7 @@ export function initHud() {
   ]);
   refs.points = el('div', { id: 'jr-points', class: 'jr-points', text: 'Puntos: 0' });
   refs.torch = el('div', { id: 'jr-torch', class: 'jr-torch', hidden: '' });
+  refs.notices = el('div', { id: 'jr-notices', class: 'jr-notices' });
   refs.hide = el('div', { id: 'jr-hide', class: 'jr-hide', hidden: '' });
   refs.radar = el('div', { id: 'jr-radar', class: 'jr-radar', hidden: '' });
   refs.radarP = el('div', { id: 'jr-radar-p', class: 'jr-radar jr-radar-pieces', hidden: '' });
@@ -77,6 +78,7 @@ export function initHud() {
     refs.item,
     refs.monster,
     refs.points,
+    refs.notices,
     refs.torch,
     refs.prompt,
     refs.players,
@@ -273,6 +275,16 @@ export function setTorch(state) {
   refs.torch.hidden = !state;
   refs.torch.textContent = state === 2 ? '🔦 Linterna encendida — F para apagar' : '🔦 Linterna — F para encender';
   refs.torch.classList.toggle('jr-torch-on', state === 2);
+}
+
+// Top-right notices: [{text, tone:'red'|'info'}]. Rebuilt only when the content changes.
+let noticeKey = '';
+export function setNotices(list) {
+  ensure();
+  const key = JSON.stringify(list);
+  if (key === noticeKey) return;
+  noticeKey = key;
+  refs.notices.replaceChildren(...list.map((n) => el('div', { class: `jr-notice jr-notice-${n.tone ?? 'info'}`, text: n.text })));
 }
 
 export function setPoints(n) {

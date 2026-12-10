@@ -10,6 +10,7 @@ import { mulberry32 } from '../util/rng.js';
 import { clamp, dist2D, normalize, forwardFromYawPitch } from '../util/math.js';
 import { EV, MSG, r2, sanitizeChat } from '../net/protocol.js';
 import { createDirector } from './director.js';
+import * as levels from './levels.js';
 import { createProjectileSystem } from './projectiles.js';
 import * as clockMod from './entities/clock.js';
 import * as chaserMod from './entities/chaser.js';
@@ -39,6 +40,7 @@ export class HostSim {
     now = () => performance.now(),
     rng = null,
     entityModules = null,
+    llosaFactory = null,
   } = {}) {
     this.cfg = cfg;
     this.now = now;
@@ -64,6 +66,13 @@ export class HostSim {
       ...(entityModules ?? {}),
     };
 
+    this._llosaFactory = llosaFactory;
+    this._llosa = null;
+    this._ctxDim = 'rooms';
+    this._leverPulled = false;
+    this._certTaken = false;
+    this._jaumeReadyAt = 0;
+    this._lastLaughChat = -Infinity;
     this.world = createWorld(this.seed, cfg);
     this._spawnPts = this.world.spawnPointsAroundOrigin(cfg.MAX_PLAYERS);
     this.pieces = computePieces(this.world, cfg);
@@ -88,7 +97,10 @@ export class HostSim {
       cfg,
       rng: this.rng,
       get world() {
-        return sim.world;
+        return sim.worldOf(sim._ctxDim);
+      },
+      get dim() {
+        return sim._ctxDim;
       },
       get state() {
         return sim.state;
@@ -97,11 +109,11 @@ export class HostSim {
       get players() {
         return sim.players;
       },
-      alivePlayers: () => [...sim.players.values()].filter((p) => p.alive),
+      alivePlayers: () => [...sim.players.values()].filter((p) => p.alive && p.dim === sim._ctxDim),
       nearestAlive(x, z) {
         let best = null;
         for (const p of sim.players.values()) {
-          if (!p.alive || p.hidden) continue; // hidden players cannot be targeted
+          if (!p.alive || p.hidden || p.dim !== sim._ctxDim) continue; // hidden players cannot be targeted
           const d = dist2D(x, z, p.x, p.z);
           if (!best || d < best.dist) best = { p, dist: d };
         }
@@ -123,11 +135,36 @@ export class HostSim {
       spawnProjectile: (p) => sim.proj.spawn(p),
       addDecal: (d) => sim.addDecal(d),
       addPoop: (x, z) => sim.addPoop(x, z),
-      entsOfKind: (kind) => [...sim.ents.values()].filter((e) => e.kind === kind),
+      entsOfKind: (kind) => [...sim.ents.values()].filter((e) => e.kind === kind && (e.dim ?? 'rooms') === sim._ctxDim),
+      hasModule: (k) => !!sim.modules[k],
+      sendToLlosa: (pid) => levels.wrapPlayer(sim, pid),
+      startPickle: (pid) => levels.startPickle(sim, pid),
     };
 
     this.proj = createProjectileSystem(this.ctx);
     this.director = createDirector(this.ctx);
+  }
+
+  // ---- dimensions --------------------------------------------------------
+
+  get llosaWorld() {
+    if (!this._llosa && this._llosaFactory) this._llosa = this._llosaFactory(this.cfg);
+    return this._llosa;
+  }
+
+  worldOf(dim) {
+    return dim === 'llosa' && this.llosaWorld ? this.llosaWorld : this.world;
+  }
+
+  // Runs fn with the sim context pointed at a dimension (entities see only that dimension).
+  _withDim(dim, fn) {
+    const prev = this._ctxDim;
+    this._ctxDim = dim;
+    try {
+      return fn();
+    } finally {
+      this._ctxDim = prev;
+    }
   }
 
   // ---- ids / events ----------------------------------------------------
@@ -218,6 +255,7 @@ export class HostSim {
       monster: false, // carrying a Monster Mango Loco (revives a fallen teammate)
       stats: { pieces: 0, revives: 0, deaths: 0, firstDeathMs: null, hides: 0 },
     };
+    levels.initPlayerLevels(p);
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
     if (this.state === 'lobby') this._emitLobby();
@@ -254,6 +292,9 @@ export class HostSim {
     if (newSeed !== undefined && newSeed !== null) this._setSeed(newSeed);
 
     this.ents.clear();
+    this._leverPulled = false;
+    this._certTaken = false;
+    this._jaumeReadyAt = 0;
     this._inkByCable.clear();
     this._cableCool.clear();
     this.proj.clear();
@@ -290,6 +331,7 @@ export class HostSim {
       p.hidden = null;
       p.hideReadyAt = 0;
       p.monster = false;
+      levels.initPlayerLevels(p);
       p.points = 0;
       p.torch = false;
       p.torchOn = false;
@@ -323,6 +365,9 @@ export class HostSim {
       case MSG.CHAT:
         this._onChat(p, msg.text);
         return;
+      case MSG.LAUGH:
+        levels.onLaugh(this, p);
+        return;
       case MSG.START:
         if (pid === this.hostPid && this.state === 'lobby') this.startRound();
         return;
@@ -339,6 +384,10 @@ export class HostSim {
   _onInput(p, msg) {
     if (this.state !== 'playing' || !p.alive) return;
     p.torchOn = !!p.torch && msg.tl === 1;
+    if (p.wrapUntil) {
+      p.yaw = msg.yaw; // wrapped in a cable: frozen
+      return;
+    }
     if (p.hidden) {
       // Hidden in a locker: frozen. Only the view direction updates.
       p.yaw = msg.yaw;
@@ -351,7 +400,7 @@ export class HostSim {
     const dtMs = now - p.lastPos.t;
     const maxD = (this.cfg.RUN_SPEED * this._speedMult(p, now) * dtMs) / 1000 * 1.5 + 0.5;
     const moved = dist2D(p.x, p.z, msg.x, msg.z);
-    if (moved > maxD || this.world.isSolidAt(msg.x, msg.z)) {
+    if (moved > maxD || this.worldOf(p.dim).isSolidAt(msg.x, msg.z)) {
       // Rejected: keep the last accepted position and tell the client.
       this.emit({ e: EV.SET_POS, x: r2(p.x), z: r2(p.z) }, p.id);
       return;
@@ -369,13 +418,26 @@ export class HostSim {
     const now = this.now();
     if (now - p.lastChatAt < this.cfg.CHAT.MIN_INTERVAL_MS) return;
     p.lastChatAt = now;
+    if (t.trim() === '67' && now - this._lastLaughChat >= 2000) {
+      this._lastLaughChat = now;
+      this.emit({ e: 'sfx', name: '67', x: r2(p.x), y: 1.5, z: r2(p.z) }, null);
+    }
     this.emit({ e: EV.CHAT, pid: p.id, name: p.name, color: p.color, text: t });
   }
 
   _onInteract(p, target) {
     if (this.state !== 'playing' || !p.alive || typeof target !== 'string') return;
+    if (target === 'lever') {
+      levels.pullLever(this, p);
+      return;
+    }
+    if (target === 'cert') {
+      levels.takeCertificate(this, p);
+      return;
+    }
+    if (p.wrapUntil) return;
     if (target.startsWith('cb_')) {
-      this._onCable(p, target);
+      if (p.dim === 'rooms') this._onCable(p, target);
       return;
     }
     if (target.startsWith('rv_')) {
@@ -388,6 +450,7 @@ export class HostSim {
     }
     const ent = this.ents.get(target);
     if (!ent) return;
+    if ((ent.dim ?? 'rooms') !== p.dim) return;
     switch (ent.kind) {
       case 'dog':
         this._onDog(p, ent);
@@ -706,7 +769,7 @@ export class HostSim {
   _autoPickup() {
     const R = this.cfg.PIECES.PICKUP_RADIUS;
     for (const p of this.players.values()) {
-      if (!p.alive) continue;
+      if (!p.alive || p.dim !== 'rooms' || p.wrapUntil) continue;
       for (let idx = 0; idx < this.pieces.length; idx++) {
         const piece = this.pieces[idx];
         if (this.collected.has(idx)) continue;
@@ -744,6 +807,7 @@ export class HostSim {
     p.torch = false;
     p.torchOn = false;
     p.hidden = null;
+    levels.pickleFailed(this, p);
     p.stats.deaths += 1;
     if (p.stats.firstDeathMs === null) p.stats.firstDeathMs = Math.max(0, Math.round(p.deathAt - this.startedAt));
     this.emit({ e: EV.DEATH, pid: p.id, cause });
@@ -784,6 +848,7 @@ export class HostSim {
     if (!ent) return null;
     ent.id = id;
     if (!ent.kind) ent.kind = kind;
+    ent.dim = params.dim ?? this._ctxDim;
     this.ents.set(id, ent);
     if (kind === 'ink' && params.cableId) this._inkByCable.set(params.cableId, id);
     return ent;
@@ -801,7 +866,9 @@ export class HostSim {
     const s = mod?.toSnap
       ? mod.toSnap(e)
       : { id: e.id, k: e.kind, x: e.x, y: e.y, z: e.z, ry: e.ry, s: e.s };
-    return { ...s, x: r2(s.x), y: r2(s.y ?? 0), z: r2(s.z), ry: r2(s.ry ?? 0) };
+    const out = { ...s, x: r2(s.x), y: r2(s.y ?? 0), z: r2(s.z), ry: r2(s.ry ?? 0) };
+    if (e.dim === 'llosa') out.d = 1;
+    return out;
   }
 
   addDecal(d) {
@@ -821,13 +888,18 @@ export class HostSim {
   step(dt) {
     if (this.state !== 'playing') return;
     this.tick += 1;
+    this._ctxDim = 'rooms';
     this.director.update(dt);
+    this._withDim('llosa', () => this.director.updateLlosa?.(dt));
+    levels.updateLevels(this, dt * 1000);
 
     for (const ent of [...this.ents.values()]) {
       // An entity may have been killed earlier in this loop (e.g. by a bond).
       if (!this.ents.has(ent.id)) continue;
       const mod = this.modules[ent.kind];
+      this._ctxDim = ent.dim ?? 'rooms';
       const keep = mod?.update ? mod.update(ent, dt, this.ctx) !== false : true;
+      this._ctxDim = 'rooms';
       if (!keep) this._removeEnt(ent.id);
     }
 
@@ -896,6 +968,10 @@ export class HostSim {
         tl: p.torch ? (p.torchOn ? 2 : 1) : 0,
         hd: p.hidden ? 1 : 0,
         pt: p.points,
+        dm: p.dim === 'llosa' ? 1 : 0,
+        wr: p.wrapUntil ? 1 : 0,
+        lq: p.laughDue ? Math.max(0, Math.ceil((p.laughDue - now) / 1000)) : -1,
+        pk: p.pickleUntil ? Math.max(0, Math.ceil((p.pickleUntil - now) / 1000)) : 0,
         fc: p.face,
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),

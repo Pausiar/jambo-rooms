@@ -393,6 +393,30 @@ export function createClientGame({
             : `El reloj ha despertado: ${nameOf(ev.pid)} tiene que correr`,
         );
         break;
+      case 'laughMiss':
+        hud.feed(`-${ev.hp} de vida por no reírte (R)`);
+        break;
+      case 'jaumeAppears':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} se ha reído en clase… ha aparecido Jaume`);
+        break;
+      case 'wrap':
+        hud.feed(`Jaume ha enrollado a ${ev.name ?? nameOf(ev.pid)} con un cable RJ45`);
+        break;
+      case 'lever':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha tirado de la palanca: Jaume enrolla a todos`);
+        break;
+      case 'certificate':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha conseguido el certificado de prácticas. Vuelta a las backrooms`);
+        break;
+      case 'pickleStart':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha abierto los pepinillos radiactivos: ¡todos los mobs!`);
+        break;
+      case 'pickleDone':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} aguantó 30 s: ¡pieza para el equipo!`);
+        break;
+      case 'pickleFail':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} no aguantó los pepinillos`);
+        break;
       case 'torchTaken':
         hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido una linterna`);
         break;
@@ -501,7 +525,8 @@ export function createClientGame({
     const hasTorch = alive && (me?.tl ?? 0) >= 1;
     if (!hasTorch) torchOn = false;
     else if (canPlay && input.consumePressed('KeyF')) torchOn = !torchOn;
-    rend.torch.intensity = hasTorch && torchOn && !hiddenMe ? 18 : 0;
+    if (alive && canPlay && !hiddenMe && input.consumePressed('KeyR')) session.sendLaugh();
+    rend.torch.intensity = hasTorch && torchOn && !hiddenMe ? 24 : 0;
 
     if (alive) {
       if (canPlay && !hiddenMe) {
@@ -607,6 +632,17 @@ export function createClientGame({
     // HUD.
     if (screen === 'game' || screen === 'over') {
       once('points', me?.pt ?? 0, (v) => hud.setPoints(v));
+      const notices = [];
+      if (alive && me) {
+        if (me.dm !== 1 && me.lq >= 0) {
+          notices.push({ text: `Instituto: ríete con R (${me.lq} s) o pierdes 10 de vida`, tone: me.lq <= 5 ? 'red' : 'info' });
+        }
+        if (me.pk > 0) notices.push({ text: `Pepinillos radiactivos: aguanta ${me.pk} s`, tone: 'green' });
+        if (me.dm === 1) notices.push({ text: 'La Llosa: llega al Ayuntamiento y coge el certificado de prácticas' });
+        const jau = view.ents.find((e) => e.k === 'jaume');
+        if (jau) notices.push({ text: jau.s === 'wait' ? `Jaume sale en ${jau.w ?? 0} s…` : '¡Jaume te persigue! Corre', tone: 'red' });
+      }
+      hud.setNotices(notices);
       once('torch', hasTorch ? (torchOn ? 2 : 1) : 0, (v) => hud.setTorch(v));
       once('hp', me ? me.hp : CFG.MAX_HP, (v) => hud.setHealth(v, CFG.MAX_HP));
       once('item', heldItem, (v) => hud.setHeldItem(v));
