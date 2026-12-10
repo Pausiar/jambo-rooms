@@ -47,6 +47,8 @@ export const EV = Object.freeze({
   NUTELLA_HIT: 'nutellaHit',
   SHOT: 'shot',
   BOND_SPAWNED: 'bondSpawned',
+  BUFF: 'buff',
+  HEAL: 'heal',
 });
 
 // Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
@@ -58,6 +60,8 @@ export const EV = Object.freeze({
 //            emits the existing sfx event {e:'sfx', name:'noises/noiseNN', x, y, z}
 //            with NN in 01..11 (lazy files at public/assets/sfx/noises/noiseNN.mp3;
 //            they are not in CFG.SFX and not preloaded).
+//   vending  s: ready|cooldown, ry = wall-facing yaw, c = whole seconds of cooldown left (0 when ready)
+//   bread    s: idle|eaten (an eaten bread is dropped from the next snapshot)
 
 // All floats on the wire are rounded to 2 decimals.
 export function r2(n) {

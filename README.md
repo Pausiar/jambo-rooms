@@ -20,6 +20,11 @@ Encontrad las 10 piezas (Hadoop, Flink, Hive, HBase, Pig, Chukwa, Tajo, Mahout, 
 - **Wall WhatsApp**: en una pared; pulsa E para que aparezca un **007** que te sigue y dispara al Godzilla cercano. El 007 desaparece si mueres o si el Godzilla cae.
 - **Conejo "Se acabó el silencio"**: aparece a distancia de los jugadores. Pulsa E una vez para que se quite la mascarilla y emita ruidos durante 20 s. No hace daño.
 
+## Objetos
+
+- **Máquina expendedora** (pegada a una pared): pulsa E para comprar Fanta. Te da velocidad ×1,5 durante 10 s. Después la máquina necesita 10 s para recuperarse.
+- **Barras de pan** (bocatas en el suelo): pulsa E para comer. Te dan +20 de vida. Si tienes la vida al máximo, no hacen nada.
+
 ## Requisitos
 
 - Node.js 22 o superior
@@ -58,7 +63,7 @@ Los archivos de audio van en `public/assets/sfx/` con estos nombres (mp3):
 - `hum.mp3` (opcional)
 - `whatsapp.mp3` (ya incluido)
 
-`shot` y `nutella` no tienen archivo: se sintetizan en el navegador.
+`shot`, `nutella`, `fanta` y `bocata` no tienen archivo: se sintetizan en el navegador. Opcionalmente se pueden añadir `fanta.mp3` y `bocata.mp3` en `public/assets/sfx/`.
 
 Los ruidos del conejo son `public/assets/sfx/noises/noise01.mp3` … `noise11.mp3`. Se cargan de forma perezosa al activarse (no forman parte de la precarga) y se referencian como `noises/noiseNN`.
 

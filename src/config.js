@@ -18,7 +18,7 @@ export const CFG = {
   CUSHION:{SPEED:18, AOE_RADIUS:4, AOE_DAMAGE:0, AOE_KNOCKBACK:0, FX_MS:900},
   PROJ:{MAX_LIFE_MS:5000, SUBSTEP_M:0.25, OWNER_GRACE_MS:200},
   PLAYER_COLORS:['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#42d4f4','#f032e6','#bfef45'],
-  SFX:['clock','helicopter','godzilla','bark_fart','explosion','hum','whatsapp','shot','nutella'],
+  SFX:['clock','helicopter','godzilla','bark_fart','explosion','hum','whatsapp','shot','nutella','fanta','bocata'],
   ICE_SERVERS:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}],
   CHAT:{ MAX_LEN:120, MIN_INTERVAL_MS:1000, LOG_MAX:8, LINE_MS:10000 },
   PIECES:{ RING_MIN:25, RING_MAX:220, JITTER:10, MIN_SEP:20, PICKUP_RADIUS:1.5,
@@ -38,4 +38,9 @@ export const CFG = {
   RABBIT:{MAX:1, SPAWN_INTERVAL_MS:60000, SPAWN_MIN:20, SPAWN_MAX:45, DESPAWN_DIST:120,
           INTERACT_RANGE_BONUS:1, ACTIVE_MS:20000, NOISE_MIN_MS:1000, NOISE_MAX_MS:3000, LINGER_MS:4000,
           NOISE_COUNT:11, LIFETIME_MS:150000},
+  VENDING:{ MAX:2, CHECK_MS:20000, SPAWN_CHANCE:0.5, SPAWN_MIN:10, SPAWN_MAX:35, AVOID_R:25, DESPAWN_DIST:100,
+            COOLDOWN_MS:10000, BUFF_MS:10000, SPEED_MULT:1.5, BUFF_GRACE_MS:1000, INTERACT_SLACK:1.5,
+            WIDTH:1.0, HEIGHT:1.9, DEPTH:0.75 },
+  BREAD:{ MAX:6, CHECK_MS:8000, SPAWN_MIN:6, SPAWN_MAX:30, AVOID_R:8, DESPAWN_DIST:90, LIFETIME_MS:180000,
+          HEAL:20, LENGTH:0.9, BASE_Y:0.25, BOB_M:0.06, SPIN:0.8, INTERACT_SLACK:1 },
 };

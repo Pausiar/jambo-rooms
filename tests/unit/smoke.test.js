@@ -8,7 +8,7 @@ test('config exposes core constants', () => {
   assert.equal(CFG.CELL, 2);
   assert.equal(CFG.WALL_H, 3);
   assert.equal(CFG.MAX_PLAYERS, 8);
-  assert.equal(CFG.SFX.length, 9);
+  assert.equal(CFG.SFX.length, 11);
 });
 
 test('rand01 is deterministic, in [0,1), and depends on its inputs', () => {
