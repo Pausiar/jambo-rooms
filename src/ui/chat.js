@@ -1,5 +1,5 @@
 // Chat UI (PLAN2 B.8). Registro desvaneciente abajo a la izquierda y linea de entrada.
-// Todo el texto se pinta con textContent: nunca innerHTML.
+// Todo el texto se pinta con textContent (nunca HTML).
 import { CFG } from '../config.js';
 import { sanitizeChat } from '../net/protocol.js';
 
@@ -126,5 +126,13 @@ export function addChatMessage({ name, color, text } = {}) {
   logEl.append(line);
   while (logEl.childElementCount > CFG.CHAT.LOG_MAX) logEl.firstElementChild.remove();
   setTimeout(() => line.classList.add('jr-fade'), CFG.CHAT.LINE_MS);
-  setTimeout(() => line.remove(), CFG.CHAT.LINE_MS + FADE_MS);
+  scheduleRemove(line, CFG.CHAT.LINE_MS + FADE_MS);
+}
+
+// Una linea se quita tras desvanecerse, pero no mientras el chat esta abierto.
+function scheduleRemove(line, ms) {
+  setTimeout(() => {
+    if (open) scheduleRemove(line, FADE_MS);
+    else line.remove();
+  }, ms);
 }

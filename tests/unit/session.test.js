@@ -475,3 +475,72 @@ test('client tracks roundState from ev messages and emits them to onEvent', () =
   assert.deepEqual(seen, ['roundStart', 'gameOver', 'lobby']);
   conn.close();
 });
+
+// ---- W6: chat, win state, collected pieces ----
+
+test('sendChat sends a sanitized chat message and drops empty text', () => {
+  const conn = createFakeConn();
+  const client = createClientSession(conn, { name: 'X', cfg: CFG });
+  const chats = () => conn.sent.filter((m) => m.t === 'chat');
+
+  assert.equal(client.sendChat('  hola \u0000  mundo   '), true);
+  assert.equal(chats().length, 1);
+  assert.equal(chats()[0].text, 'hola mundo');
+
+  assert.equal(client.sendChat(' ​  \t '), false);
+  assert.equal(client.sendChat(''), false);
+  assert.equal(chats().length, 1, 'empty text sends nothing');
+  conn.close();
+});
+
+test('sendChat cuts long text to CHAT.MAX_LEN code points', () => {
+  const conn = createFakeConn();
+  const client = createClientSession(conn, { name: 'X', cfg: CFG });
+  client.sendChat('a'.repeat(200));
+  const sent = conn.sent.filter((m) => m.t === 'chat');
+  assert.equal(sent.length, 1);
+  assert.equal(Array.from(sent[0].text).length, CFG.CHAT.MAX_LEN);
+  conn.close();
+});
+
+test('a win event sets roundState to won and is still emitted', () => {
+  const conn = createFakeConn();
+  const client = createClientSession(conn, { name: 'X', cfg: CFG });
+  const seen = [];
+  client.onEvent((ev) => seen.push(ev.e));
+  conn.deliver({ t: 'ev', e: 'roundStart', seed: 5, startedAt: 0, spawns: {} });
+  conn.deliver({ t: 'ev', e: 'win', timeMs: 61000, collected: [{ idx: 0, pid: 'p1', name: 'Ana' }] });
+  assert.equal(client.roundState, 'won');
+  assert.deepEqual(seen, ['roundStart', 'win']);
+  conn.close();
+});
+
+test('got passes through from welcome and snapshots to the session, the snapshot and the view', async () => {
+  const conn = createFakeConn((msg, c) => {
+    if (msg.t === 'hello') {
+      queueMicrotask(() => c.deliver({
+        t: 'welcome', you: 'p1', hostPlayerId: 'h', seed: 7, state: 'playing', startedAt: 0,
+        hostNow: performance.now(), spawn: { x: 0, z: 0 }, players: [], decals: [], poops: [], got: [0, 3],
+      }));
+    }
+  });
+  const client = createClientSession(conn, { name: 'X', cfg: CFG });
+  const welcome = await client.ready;
+  assert.deepEqual(welcome.got, [0, 3]);
+  assert.deepEqual(client.got, [0, 3]);
+
+  const now = performance.now();
+  conn.deliver({ t: 'snap', tick: 1, time: now - 50, elapsed: 0, players: [snapPlayer('p1', 0)], ents: [], projs: [], got: [0, 3] });
+  conn.deliver({ t: 'snap', tick: 2, time: now - 10, elapsed: 0, players: [snapPlayer('p1', 1)], ents: [], projs: [], got: [0, 3, 9] });
+  assert.deepEqual(client.getLatestSnapshot().got, [0, 3, 9]);
+  assert.deepEqual(client.got, [0, 3, 9]);
+  assert.deepEqual(client.getView().got, [0, 3, 9]);
+  conn.close();
+});
+
+test('getView reports an empty got list before any snapshot or welcome', () => {
+  const conn = createFakeConn();
+  const client = createClientSession(conn, { name: 'X', cfg: CFG });
+  assert.deepEqual(client.getView(), { players: [], ents: [], projs: [], got: [] });
+  conn.close();
+});

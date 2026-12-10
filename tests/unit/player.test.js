@@ -228,3 +228,68 @@ test('spectator falls back to free cam when nobody is alive', () => {
   spec.update(1 / 60, fakeInput(), [{ id: 'a', x: 0, z: 0, yaw: 0, pitch: 0, alive: false }], cam);
   assert.equal(spec.mode, 'free');
 });
+
+// ---- W6: wallchar, piece and rabbit interaction ----
+
+test('findInteractTarget picks a wallchar with the interact prompt', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const wall = { id: 'wc_1', k: 'wallchar', s: 'idle', x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, wallchars: [wall], cfg: CFG });
+  assert.ok(t && t.id === 'wc_1' && t.kind === 'wallchar');
+  assert.equal(t.prompt, 'Pulsa E para interactuar');
+});
+
+test('findInteractTarget ignores a used wallchar', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const used = { id: 'wc_2', k: 'wallchar', s: 'used', x: 0, z: -2 };
+  assert.equal(findInteractTarget({ eye, forward, wallchars: [used], cfg: CFG }), null);
+});
+
+test('findInteractTarget respects the wallchar range', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  // Limit is INTERACT_RANGE + 0.3 + 0.5 = 3.3 m; a wall 3.6 m away is out of reach.
+  const far = { id: 'wc_far', k: 'wallchar', s: 'idle', x: 0, z: -3.6 };
+  assert.equal(findInteractTarget({ eye, forward, wallchars: [far], cfg: CFG }), null);
+});
+
+test('findInteractTarget picks a piece with the pickup prompt', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const piece = { id: 'pc_3', x: 0.2, z: -2 };
+  const t = findInteractTarget({ eye, forward, pieces: [piece], cfg: CFG });
+  assert.ok(t && t.id === 'pc_3' && t.kind === 'piece');
+  assert.equal(t.prompt, 'Pulsa E para recoger');
+});
+
+test('findInteractTarget prefers the more centred of a piece and a wallchar', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const piece = { id: 'pc_side', x: 1.4, z: -2 };
+  const wall = { id: 'wc_centre', k: 'wallchar', s: 'idle', x: 0.05, z: -2 };
+  const t = findInteractTarget({ eye, forward, pieces: [piece], wallchars: [wall], cfg: CFG });
+  assert.equal(t.id, 'wc_centre');
+  assert.equal(t.kind, 'wallchar');
+});
+
+test('findInteractTarget picks an idle rabbit and ignores an unmasked (active) one', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const idle = { id: 'rb_1', k: 'rabbit', s: 'idle', x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, rabbits: [idle], cfg: CFG });
+  assert.ok(t && t.id === 'rb_1' && t.kind === 'rabbit');
+  assert.equal(t.prompt, 'Pulsa E para interactuar');
+
+  const active = { id: 'rb_2', k: 'rabbit', s: 'active', x: 0, z: -2 };
+  assert.equal(findInteractTarget({ eye, forward, rabbits: [active], cfg: CFG }), null);
+});
+
+test('findInteractTarget keeps the old cable and dog behaviour when new lists are absent', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const t = findInteractTarget({ eye, forward, cables: [{ id: 'cb_9', x: 0, z: -2 }], cfg: CFG });
+  assert.equal(t.kind, 'cable');
+  assert.equal(findInteractTarget({ eye, forward, cfg: CFG }), null);
+});

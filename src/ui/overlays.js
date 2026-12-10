@@ -144,11 +144,11 @@ function paintNutella(canvas) {
   ctx.clearRect(0, 0, w, h);
   const s = Math.min(w, h);
   // Manchas grandes y solapadas: cubren ~70-85% de la pantalla.
-  const blobs = 16 + Math.floor(Math.random() * 5);
+  const blobs = 21 + Math.floor(Math.random() * 3);
   for (let i = 0; i < blobs; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
-    const r = (0.14 + Math.random() * 0.16) * s;
+    const r = (0.15 + Math.random() * 0.13) * s;
     const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
     g.addColorStop(0, '#6b3a1a');
     g.addColorStop(0.75, '#4a2a12');

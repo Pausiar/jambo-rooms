@@ -101,15 +101,15 @@ test('looking at the clock starts a countdown targeted at that player', () => {
   assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1, 'only one countdown per look');
 });
 
-test.skip('staying within 50 m for 5 s kills the player', () => {
+test('staying within 30 m for 5 s kills the player', () => {
   const ctx = makeCtx(world);
   const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
   const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
   tick(ctx, ent, clock, DT * 1000);
   const started = ctx.events.find((e) => e.ev.e === 'clockStart').at;
 
-  // Still within the kill radius (45 m from the clock) but out of the view cone.
-  p.x = CLOCK_X - 45;
+  // Still within the kill radius (25 m from the clock, KILL_RADIUS 30) but out of the view cone.
+  p.x = CLOCK_X - 25;
   p.yaw = LOOK_WEST;
 
   tick(ctx, ent, clock, 4900);
@@ -122,15 +122,15 @@ test.skip('staying within 50 m for 5 s kills the player', () => {
   assert.equal(p.alive, false);
 });
 
-test.skip('moving more than 50 m away cancels the countdown and prevents the kill', () => {
+test('moving more than 30 m away cancels the countdown and prevents the kill', () => {
   const ctx = makeCtx(world);
   const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
   const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
   tick(ctx, ent, clock, DT * 1000);
   assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1);
 
-  // 51 m from the clock: outside the kill radius.
-  p.x = CLOCK_X - 51;
+  // 31 m from the clock: outside the kill radius.
+  p.x = CLOCK_X - 31;
   tick(ctx, ent, clock, 300);
 
   const cancels = ctx.events.filter((e) => e.ev.e === 'clockCancel');

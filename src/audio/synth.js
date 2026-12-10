@@ -235,6 +235,71 @@ const RECIPES = {
     },
   },
 
+  // Two quick sine pops (1250 Hz, then 1650 Hz) with a 0.07s gap. 0.35s.
+  whatsapp: {
+    dur: 0.35,
+    build(ctx, out) {
+      tone(ctx, out, 'sine', 1250, 0, 0.06, 0.5, 0.002);
+      tone(ctx, out, 'sine', 1650, 0.13, 0.21, 0.5, 0.002);
+    },
+  },
+
+  // Gunshot: highpassed noise (800 Hz, decay tau 0.04) with a 90 Hz thump (decay tau 0.08) and slight clipping. 0.35s.
+  shot: {
+    dur: 0.35,
+    build(ctx, out) {
+      const ws = ctx.createWaveShaper();
+      ws.curve = distortionCurve(3);
+      ws.connect(out);
+
+      const src = noise(ctx, 0.35);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 800;
+      src.connect(hp);
+      hp.connect(decayGain(ctx, 0, 0.8, 0.04)).connect(ws);
+      src.start(0);
+
+      const thump = ctx.createOscillator();
+      thump.type = 'sine';
+      thump.frequency.value = 90;
+      thump.connect(decayGain(ctx, 0, 0.9, 0.08)).connect(out);
+      thump.start(0);
+      thump.stop(0.35);
+    },
+  },
+
+  // Wet splat: lowpassed noise sweeping 600->200 Hz with a splat envelope, plus a 140->60 Hz sine glide. 0.6s.
+  nutella: {
+    dur: 0.6,
+    build(ctx, out) {
+      const src = noise(ctx, 0.6);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(600, 0);
+      lp.frequency.exponentialRampToValueAtTime(200, 0.6);
+      src.connect(lp);
+      lp.connect(envelope(ctx, 0, 0.7, 0.008, 0.6)).connect(out);
+      src.start(0);
+
+      const glide = ctx.createOscillator();
+      glide.type = 'sine';
+      glide.frequency.setValueAtTime(140, 0);
+      glide.frequency.exponentialRampToValueAtTime(60, 0.6);
+      glide.connect(envelope(ctx, 0, 0.6, 0.005, 0.6)).connect(out);
+      glide.start(0);
+      glide.stop(0.6);
+    },
+  },
+
+  // Generic short blip for the lazy 'noises/*' files when they are missing. 0.12s.
+  noiseBlip: {
+    dur: 0.12,
+    build(ctx, out) {
+      tone(ctx, out, 'triangle', 620, 0, 0.12, 0.3);
+    },
+  },
+
   // Fallback for unknown names: 0.1s beep.
   unknown: {
     dur: 0.1,
@@ -244,8 +309,17 @@ const RECIPES = {
   },
 };
 
+const NOISES_PREFIX = 'noises/';
+
+// Recipe lookup: an exact name first, then the generic blip for 'noises/*', then the beep.
+function recipeFor(name) {
+  if (typeof name === 'string' && Object.hasOwn(RECIPES, name)) return RECIPES[name];
+  if (typeof name === 'string' && name.startsWith(NOISES_PREFIX)) return RECIPES.noiseBlip;
+  return RECIPES.unknown;
+}
+
 export async function synthesize(name, sampleRate = 44100) {
-  const recipe = RECIPES[name] || RECIPES.unknown;
+  const recipe = recipeFor(name);
   const sr = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 44100;
   const ctx = makeOffline(sr, recipe.dur);
   recipe.build(ctx, ctx.destination);

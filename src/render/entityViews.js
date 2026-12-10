@@ -4,13 +4,17 @@ import { loadImageTexture as defaultLoadImageTexture } from '../world/textures.j
 import {
   buildClockModel,
   buildBillboard,
+  buildFittedBillboard,
+  setFittedTexture,
   buildPlayerAvatar,
+  animateAvatar,
   buildPenMesh,
   buildCushionMesh,
   buildNameTag,
 } from './models.js';
+import { getHaloTexture } from './effects.js';
 
-// Client-side views for enemies, the dog, remote players and projectiles.
+// Client-side views for enemies, the dog, remote players, pickups and projectiles.
 // Units: 1 unit = 1 m, y up. Snapshot entities carry {id,k,x,y,z,ry,s}.
 
 const IMG = {
@@ -18,13 +22,36 @@ const IMG = {
   ink: `${import.meta.env.BASE_URL}assets/img/ink-thrower.png`,
   chaser: `${import.meta.env.BASE_URL}assets/img/godzilla-chaser.webp`,
   dog: `${import.meta.env.BASE_URL}assets/img/dog.png`,
+  foot: `${import.meta.env.BASE_URL}assets/img/nutella-foot.webp`,
+  wallchar: `${import.meta.env.BASE_URL}assets/img/wall-whatsapp.webp`,
+  bond: `${import.meta.env.BASE_URL}assets/img/bond007.png`,
+  rabbitIdle: `${import.meta.env.BASE_URL}assets/img/rabbit-masked.png`,
+  rabbitActive: `${import.meta.env.BASE_URL}assets/img/rabbit-unmasked.webp`,
 };
+const PIECE_IMG = {};
+for (const p of CFG.PIECES.LIST) {
+  PIECE_IMG[p.key] = `${import.meta.env.BASE_URL}assets/img/${p.img}`;
+}
+
 const BILLBOARD_H = { ink: 1.8, chaser: 2.8, dog: 0.7 };
+// Fitted billboards: [maxW, maxH] in metres.
+const FITTED = {
+  foot: [CFG.FOOT.HEIGHT, CFG.FOOT.HEIGHT],
+  wallchar: [2.8, CFG.WALLCHAR.HEIGHT],
+  bond: [CFG.BOND.FIT_W, CFG.BOND.FIT_H],
+  rabbit: [1.2, 1.2],
+};
+const RABBIT_BOUNCE_M = 0.08;
 const NAME_TAG_Y = 2.1;
 const TAU = Math.PI * 2;
 const CUSHION_SPIN = 6; // rad/s
+const PIECE_HALO_SIZE = 1.6;
+const PIECE_HALO_OPACITY = 0.35;
+const PIECE_SPIN = 1.2; // rad/s
+const PIECE_BOB_M = 0.12;
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const lerp = (a, b, t) => a + (b - a) * t;
 
 function toList(c) {
   if (!c) return [];
@@ -34,14 +61,17 @@ function toList(c) {
   return [];
 }
 
-// Frees GPU objects owned by this subtree. Shared textures (image cache) are
-// kept unless disposeMaps is true, which is only used for per-object canvases.
+// Frees GPU objects owned by this subtree. Objects flagged userData.shared
+// (module-level avatar geometry and materials, cached textures) are skipped.
+// Shared textures (image cache) are kept unless disposeMaps is true, which is
+// only used for per-object canvases.
 function disposeTree(obj, disposeMaps) {
   obj.traverse((o) => {
-    if (o.geometry && !o.isSprite) o.geometry.dispose();
+    if (o.geometry && !o.isSprite && !o.geometry.userData?.shared) o.geometry.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
     for (const m of mats) {
-      if (disposeMaps && m.map) m.map.dispose();
+      if (m.userData?.shared) continue;
+      if (disposeMaps && m.map && !m.map.userData?.shared) m.map.dispose();
       m.dispose();
     }
   });
@@ -52,10 +82,14 @@ export function createEntityViews(scene, tex) {
 
   // id -> { kind, root, mesh, state, stateT, age, dm, ... }
   const ents = new Map();
-  // id -> { key, root, avatar, tag, dm }
+  // id -> { key, root, avatar, tag, dm, prev, speed }
   const players = new Map();
   // id -> { kind, root, age, prev, dm }
   const projs = new Map();
+  // id -> { kind:'piece', root, mesh, halo, idx, age, dm }
+  const pieces = new Map();
+
+  let timeSec = 0;
 
   function destroy(map, id) {
     const e = map.get(id);
@@ -71,7 +105,7 @@ export function createEntityViews(scene, tex) {
     }
   }
 
-  // ---- entities (clock / ink / chaser / dog) ----
+  // ---- entities (clock / ink / chaser / dog / foot / wallchar / bond / rabbit) ----
 
   function createEnt(e) {
     const root = new THREE.Group();
@@ -80,6 +114,18 @@ export function createEntityViews(scene, tex) {
       root.add(buildClockModel(loadImg(IMG.clock)));
       return { kind: 'clock', root, mesh: null, state: null, stateT: 0, age: 0, dm: false };
     }
+    if (e.k in FITTED) {
+      const [maxW, maxH] = FITTED[e.k];
+      const initialUrl = e.k === 'rabbit' ? IMG.rabbitIdle : IMG[e.k];
+      const mesh = buildFittedBillboard(loadImg(initialUrl), maxW, maxH);
+      if (e.k === 'wallchar') mesh.position.y = CFG.WALLCHAR.BOTTOM_Y;
+      root.add(mesh);
+      return {
+        kind: e.k, root, mesh, state: null, stateT: 0, age: 0, dm: false,
+        img: 'idle', // rabbit only: which texture is showing
+      };
+    }
+    if (!(e.k in BILLBOARD_H)) return null;
     const mesh = buildBillboard(loadImg(IMG[e.k]), BILLBOARD_H[e.k]);
     root.add(mesh);
     return { kind: e.k, root, mesh, state: null, stateT: 0, age: 0, dm: false };
@@ -100,6 +146,14 @@ export function createEntityViews(scene, tex) {
     if (entry.kind === 'clock') {
       // Clock front is local +Z; ry is the sim's facing (same as dog: forward = (sin ry, cos ry)).
       root.rotation.y = e.ry ?? 0;
+      return;
+    }
+
+    if (entry.kind === 'wallchar') {
+      // Flat on the wall: no camera facing. ry makes local +Z the wall normal.
+      root.rotation.y = e.ry ?? 0;
+      entry.mesh.material.opacity =
+        state === 'used' ? 1 - clamp01(t / CFG.WALLCHAR.USED_MS) : 1;
       return;
     }
 
@@ -125,6 +179,23 @@ export function createEntityViews(scene, tex) {
         const freq = state === 'walk' ? 3 : 1.5;
         mesh.position.y = 0.025 * (0.5 + 0.5 * Math.sin(entry.age * TAU * freq));
       }
+    } else if (entry.kind === 'foot') {
+      // Waddle: tilt about the feet, plus a small vertical bob.
+      mesh.rotation.z = 0.12 * Math.sin(entry.age * TAU * 2);
+      mesh.position.y = 0.04 * (0.5 + 0.5 * Math.sin(entry.age * TAU * 2));
+      mesh.material.opacity = state === 'leave' ? 1 - clamp01(t / CFG.FOOT.LEAVE_MS) : 1;
+    } else if (entry.kind === 'bond') {
+      mesh.position.y = 0.04 * (0.5 + 0.5 * Math.sin(entry.age * TAU * 0.8));
+      mesh.material.opacity = state === 'leave' ? 1 - clamp01(t / CFG.BOND.LEAVE_MS) : 1;
+    } else if (entry.kind === 'rabbit') {
+      // Active: the unmasked sprite, bouncing. Idle or done: the masked sprite.
+      const want = state === 'active' ? 'active' : 'idle';
+      if (want !== entry.img) {
+        entry.img = want;
+        setFittedTexture(mesh, loadImg(want === 'active' ? IMG.rabbitActive : IMG.rabbitIdle));
+      }
+      mesh.position.y =
+        want === 'active' ? RABBIT_BOUNCE_M * Math.abs(Math.sin(entry.age * TAU * 1.5)) : 0;
     }
   }
 
@@ -137,11 +208,57 @@ export function createEntityViews(scene, tex) {
     const tag = buildNameTag(p.name ?? '', p.color ?? '#ffffff');
     tag.position.set(0, NAME_TAG_Y, 0);
     root.add(avatar, tag);
-    return { key: playerKey(p), root, avatar, tag, dm: true };
+    return { key: playerKey(p), root, avatar, tag, dm: true, prev: null, speed: 0 };
   }
 
   function playerKey(p) {
     return (p.name ?? '') + '|' + (p.color ?? '#ffffff');
+  }
+
+  // Smoothed horizontal speed from frame-to-frame movement. dt=0 keeps the last value.
+  function trackPlayerSpeed(entry, x, z, dt) {
+    if (entry.prev && dt > 0) {
+      const dist = Math.hypot(x - entry.prev.x, z - entry.prev.z);
+      entry.speed = lerp(entry.speed, dist / dt, 0.25);
+    }
+    entry.prev = { x, z };
+  }
+
+  // ---- pickups (hadoop pieces) ----
+
+  function createPiece(p) {
+    const url = PIECE_IMG[p.key];
+    if (!url) return null;
+    const root = new THREE.Group();
+    root.name = 'piece:' + p.key;
+    const [maxW, maxH] = [CFG.PIECES.FIT_W, CFG.PIECES.FIT_H];
+    const mesh = buildFittedBillboard(loadImg(url), maxW, maxH);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getHaloTexture(),
+        color: 0xffe08a,
+        transparent: true,
+        opacity: PIECE_HALO_OPACITY,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: true,
+      }),
+    );
+    halo.scale.set(PIECE_HALO_SIZE, PIECE_HALO_SIZE, 1);
+    halo.position.y = maxH / 2;
+    halo.name = 'halo';
+    root.add(mesh, halo);
+    return { kind: 'piece', root, mesh, halo, idx: p.idx ?? 0, age: 0, dm: false };
+  }
+
+  function updatePiece(entry, p, dt) {
+    entry.age += dt;
+    entry.root.position.set(
+      p.x,
+      CFG.PIECES.BASE_Y + PIECE_BOB_M * Math.sin(entry.age * 2 + entry.idx),
+      p.z,
+    );
+    entry.root.rotation.y += dt * PIECE_SPIN;
   }
 
   // ---- projectiles ----
@@ -184,6 +301,7 @@ export function createEntityViews(scene, tex) {
   function sync(view, camera, dt = 0) {
     if (!view) return;
     const step = Math.min(Math.max(dt || 0, 0), 0.1);
+    timeSec += step;
     const localId = view.localId;
 
     // entities
@@ -229,8 +347,27 @@ export function createEntityViews(scene, tex) {
       entry.root.position.set(p.x, 0, p.z);
       entry.root.rotation.y = p.yaw ?? 0;
       entry.root.visible = p.alive !== false;
+      trackPlayerSpeed(entry, p.x, p.z, step);
+      animateAvatar(entry.avatar, entry.speed, step, timeSec);
     }
     sweep(players, seenPlayers);
+
+    // pieces (uncollected only; collected ones drop out of the list and are removed)
+    const seenPieces = new Set();
+    for (const p of toList(view.pieces)) {
+      if (!p || p.id == null) continue;
+      let entry = pieces.get(p.id);
+      if (!entry) {
+        const created = createPiece(p);
+        if (!created) continue;
+        entry = created;
+        scene.add(entry.root);
+        pieces.set(p.id, entry);
+      }
+      seenPieces.add(p.id);
+      updatePiece(entry, p, step);
+    }
+    sweep(pieces, seenPieces);
 
     // projectiles
     const seenProjs = new Set();
@@ -257,6 +394,7 @@ export function createEntityViews(scene, tex) {
   function clear() {
     for (const id of Array.from(ents.keys())) destroy(ents, id);
     for (const id of Array.from(players.keys())) destroy(players, id);
+    for (const id of Array.from(pieces.keys())) destroy(pieces, id);
     for (const id of Array.from(projs.keys())) destroy(projs, id);
   }
 

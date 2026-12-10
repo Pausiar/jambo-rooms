@@ -15,6 +15,8 @@ import {
   buildStart,
   buildRestart,
   buildPing,
+  buildChat,
+  sanitizeChat,
 } from './protocol.js';
 
 const SNAP_BUFFER = 30;
@@ -119,6 +121,7 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
     session.hostPlayerId = msg.hostPlayerId;
     session.seed = msg.seed;
     session.roundState = msg.state;
+    session.got = Array.isArray(msg.got) ? msg.got : [];
     resolveReady(msg);
   }
 
@@ -139,6 +142,7 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
 
   function onSnap(msg) {
     if (!Number.isFinite(msg.time)) return;
+    if (Array.isArray(msg.got)) session.got = msg.got;
     snaps.push(msg);
     if (snaps.length > SNAP_BUFFER) snaps.shift();
   }
@@ -151,6 +155,9 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
         break;
       case EV.GAME_OVER:
         session.roundState = 'over';
+        break;
+      case EV.WIN:
+        session.roundState = 'won';
         break;
       case EV.LOBBY:
         session.roundState = 'lobby';
@@ -200,6 +207,9 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
     hostPlayerId: null,
     seed: 0,
     roundState: 'lobby',
+    // Collected piece indexes (from welcome and every snapshot). Pieces are not entities:
+    // clients compute their positions from `seed`.
+    got: [],
 
     sendInput({ x, z, yaw, pitch, run }) {
       const now = performance.now();
@@ -225,6 +235,14 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
       send(buildRestart());
     },
 
+    // Sends a chat line. Returns false (and sends nothing) when the sanitized text is empty.
+    sendChat(text) {
+      const clean = sanitizeChat(text);
+      if (!clean) return false;
+      send(buildChat(clean));
+      return true;
+    },
+
     onEvent(cb) {
       return emitter.on('ev', cb);
     },
@@ -240,48 +258,55 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
     },
 
     getView() {
-      const empty = { players: [], ents: [], projs: [] };
-      const n = snaps.length;
-      if (n === 0) return empty;
-
-      const latest = snaps[n - 1];
-      const rt = getHostNow() - cfg.INTERP_DELAY_MS;
-      let view;
-
-      if (rt >= latest.time) {
-        // Past the newest snapshot: extrapolate from the last pair, at most 100ms.
-        const prev = snaps[n - 2];
-        if (!prev || latest.time <= prev.time) {
-          view = interpolateSnapshots(null, latest, 0);
-        } else {
-          const lead = Math.min(rt - latest.time, MAX_EXTRAPOLATION_MS);
-          view = interpolateSnapshots(prev, latest, 1 + lead / (latest.time - prev.time));
-        }
-      } else if (rt <= snaps[0].time) {
-        view = interpolateSnapshots(null, snaps[0], 0);
-      } else {
-        // Find the pair a <= rt < b. snaps[n-1] is known to be newer than rt.
-        let i = n - 2;
-        while (i > 0 && snaps[i].time > rt) i--;
-        const a = snaps[i];
-        const b = snaps[i + 1];
-        const span = b.time - a.time;
-        const t = span > 0 ? (rt - a.time) / span : 1;
-        view = interpolateSnapshots(a, b, t);
-      }
-
-      // Players missing from the newest snapshot are dropped; their
-      // hp/alive/item always come from the newest snapshot.
-      const lp = indexById(latest.players);
-      view.players = view.players
-        .filter((p) => lp.has(p.id))
-        .map((p) => {
-          const l = lp.get(p.id);
-          return { ...p, hp: l.hp, alive: l.alive, item: l.item };
-        });
+      const view = buildView();
+      view.got = session.got;
       return view;
     },
   };
+
+  // Interpolated {players, ents, projs} at getHostNow() - INTERP_DELAY_MS.
+  function buildView() {
+    const empty = { players: [], ents: [], projs: [] };
+    const n = snaps.length;
+    if (n === 0) return empty;
+
+    const latest = snaps[n - 1];
+    const rt = getHostNow() - cfg.INTERP_DELAY_MS;
+    let view;
+
+    if (rt >= latest.time) {
+      // Past the newest snapshot: extrapolate from the last pair, at most 100ms.
+      const prev = snaps[n - 2];
+      if (!prev || latest.time <= prev.time) {
+        view = interpolateSnapshots(null, latest, 0);
+      } else {
+        const lead = Math.min(rt - latest.time, MAX_EXTRAPOLATION_MS);
+        view = interpolateSnapshots(prev, latest, 1 + lead / (latest.time - prev.time));
+      }
+    } else if (rt <= snaps[0].time) {
+      view = interpolateSnapshots(null, snaps[0], 0);
+    } else {
+      // Find the pair a <= rt < b. snaps[n-1] is known to be newer than rt.
+      let i = n - 2;
+      while (i > 0 && snaps[i].time > rt) i--;
+      const a = snaps[i];
+      const b = snaps[i + 1];
+      const span = b.time - a.time;
+      const t = span > 0 ? (rt - a.time) / span : 1;
+      view = interpolateSnapshots(a, b, t);
+    }
+
+    // Players missing from the newest snapshot are dropped; their
+    // hp/alive/item always come from the newest snapshot.
+    const lp = indexById(latest.players);
+    view.players = view.players
+      .filter((p) => lp.has(p.id))
+      .map((p) => {
+        const l = lp.get(p.id);
+        return { ...p, hp: l.hp, alive: l.alive, item: l.item };
+      });
+    return view;
+  }
 
   sendPing();
   send(buildHello(name));

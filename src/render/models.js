@@ -111,24 +111,192 @@ export function buildBillboard(tex, heightM) {
   return mesh;
 }
 
-// Remote player avatar: 1.4m cylinder body plus head box, origin at the feet.
+// Fitted billboard: the image is scaled to fit a maxW x maxH box, keeping its
+// aspect. Bottom-centred at the origin, double-sided, no camera facing.
+function fittedGeometry(aspect, maxW, maxH) {
+  const h = Math.min(maxH, maxW / aspect);
+  const w = h * aspect;
+  const geo = new THREE.PlaneGeometry(w, h);
+  geo.translate(0, h / 2, 0);
+  return geo;
+}
+
+function applyFit(mesh, aspect) {
+  const { maxW, maxH } = mesh.userData.fit;
+  const old = mesh.geometry;
+  mesh.geometry = fittedGeometry(aspect, maxW, maxH);
+  old.dispose();
+}
+
+// Re-fits the geometry once the texture's real aspect is known. The listener
+// does nothing if the mesh has since switched to another texture.
+function listenAspect(mesh, tex) {
+  if (!tex || tex.userData?.loaded) return;
+  const onAspect = () => {
+    tex.removeEventListener('aspect', onAspect);
+    if (mesh.material.map === tex) applyFit(mesh, tex.userData.aspect ?? 1);
+  };
+  tex.addEventListener('aspect', onAspect);
+}
+
+export function buildFittedBillboard(tex, maxW, maxH) {
+  const aspect = tex?.userData?.aspect ?? 1;
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex ?? null,
+    transparent: true,
+    alphaTest: 0.1,
+    fog: true,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(fittedGeometry(aspect, maxW, maxH), mat);
+  mesh.name = 'billboard';
+  mesh.userData.fit = { maxW, maxH };
+  listenAspect(mesh, tex);
+  return mesh;
+}
+
+// Swaps the texture of a fitted billboard, refitting it to the new aspect.
+export function setFittedTexture(mesh, tex) {
+  mesh.material.map = tex ?? null;
+  mesh.material.needsUpdate = true;
+  applyFit(mesh, tex?.userData?.aspect ?? 1);
+  listenAspect(mesh, tex);
+}
+
+// ---- Player avatar ----------------------------------------------------------
+// Built lazily (no DOM work at import time, so Node tests can load this module).
+// Geometries and the skin, leg and face materials are module singletons; the
+// colour materials are cached per colour. All are flagged userData.shared so
+// entityViews.disposeTree leaves them alone.
+
+const SKIN_HEX = 0xf1c9a5;
+const LEG_HEX = 0x2b2b3a;
+const ARM_SWING = 0.8;
+const LIMB_EASE_PER_S = 12;
+
+let avatarShared = null;
+let faceTex = null;
+
+function faceTexture() {
+  if (faceTex) return faceTex;
+  const cv = document.createElement('canvas');
+  cv.width = 64;
+  cv.height = 64;
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 64, 64);
+  g.fillStyle = '#2a1a10';
+  g.fillRect(16, 24, 10, 10); // left eye
+  g.fillRect(38, 24, 10, 10); // right eye
+  g.fillRect(22, 42, 20, 3); // mouth
+  g.fillRect(21, 39, 3, 3); // mouth corners
+  g.fillRect(40, 39, 3, 3);
+  faceTex = new THREE.CanvasTexture(cv);
+  faceTex.magFilter = THREE.NearestFilter;
+  faceTex.minFilter = THREE.NearestFilter;
+  faceTex.generateMipmaps = false;
+  faceTex.colorSpace = THREE.SRGBColorSpace;
+  faceTex.userData.shared = true;
+  return faceTex;
+}
+
+function flag(obj) {
+  obj.userData.shared = true;
+  return obj;
+}
+
+function getAvatarShared() {
+  if (avatarShared) return avatarShared;
+  const colorMats = new Map();
+  avatarShared = {
+    legGeo: flag(new THREE.BoxGeometry(0.16, 0.85, 0.18)),
+    torsoGeo: flag(new THREE.BoxGeometry(0.46, 0.62, 0.26)),
+    armGeo: flag(new THREE.BoxGeometry(0.12, 0.62, 0.14)),
+    headGeo: flag(new THREE.BoxGeometry(0.3, 0.3, 0.3)),
+    faceGeo: flag(new THREE.PlaneGeometry(0.26, 0.26)),
+    legMat: flag(new THREE.MeshLambertMaterial({ color: LEG_HEX })),
+    skinMat: flag(new THREE.MeshLambertMaterial({ color: SKIN_HEX })),
+    faceMat: flag(new THREE.MeshBasicMaterial({ map: faceTexture(), transparent: true, alphaTest: 0.5 })),
+    colorMat(colorHex) {
+      const key = new THREE.Color(colorHex).getHex();
+      let m = colorMats.get(key);
+      if (!m) {
+        m = flag(new THREE.MeshLambertMaterial({ color: key }));
+        colorMats.set(key, m);
+      }
+      return m;
+    },
+  };
+  // Legs pivot at the hip: shift the box down by half its height so the
+  // pivot sits at local y=0 and the feet reach the floor at y=0 of the group.
+  avatarShared.legGeo.translate(0, -0.425, 0);
+  // Arms pivot at the shoulder.
+  avatarShared.armGeo.translate(0, -0.31, 0);
+  return avatarShared;
+}
+
+// Humanoid remote player, origin at the feet, facing local -Z.
+// 7 meshes: legs x2, torso, arms x2, head, face (child of head).
 export function buildPlayerAvatar(colorHex) {
+  const s = getAvatarShared();
+  const colorMat = s.colorMat(colorHex ?? '#ffffff');
   const g = new THREE.Group();
   g.name = 'avatar';
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.3, 0.3, 1.4, 10),
-    new THREE.MeshLambertMaterial({ color: colorHex }),
-  );
-  body.position.y = 0.7;
-  body.name = 'body';
-  const head = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.28, 0.28),
-    new THREE.MeshLambertMaterial({ color: 0xf1c9a5 }),
-  );
-  head.position.y = 1.65;
-  head.name = 'head';
-  g.add(body, head);
+
+  const mesh = (geo, mat, x, y, name) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, 0);
+    m.name = name;
+    return m;
+  };
+
+  // Local -Z is forward, so the figure's right hand is on +X.
+  const legL = mesh(s.legGeo, s.legMat, -0.11, 0.85, 'legL');
+  const legR = mesh(s.legGeo, s.legMat, 0.11, 0.85, 'legR');
+  const torso = mesh(s.torsoGeo, colorMat, 0, 1.16, 'torso');
+  const armL = mesh(s.armGeo, colorMat, -0.3, 1.45, 'armL');
+  const armR = mesh(s.armGeo, colorMat, 0.3, 1.45, 'armR');
+  const head = mesh(s.headGeo, s.skinMat, 0, 1.65, 'head');
+  const face = new THREE.Mesh(s.faceGeo, s.faceMat);
+  face.position.set(0, 0, -0.151);
+  face.rotation.y = Math.PI; // visible from -Z
+  face.name = 'face';
+  head.add(face);
+
+  g.add(legL, legR, torso, armL, armR, head);
+  g.userData.parts = { torso, head, armL, armR, legL, legR };
+  g.userData.phase = 0;
+  g.userData.idleW = 0;
   return g;
+}
+
+// Walk cycle and idle breathing. speed in m/s; dt in s; timeSec is a running clock.
+export function animateAvatar(avatar, speed, dt, timeSec) {
+  const u = avatar.userData;
+  const p = u.parts;
+  if (!p) return;
+  const step = Math.max(0, dt || 0);
+  const sp = Math.max(0, speed || 0);
+  const amp = Math.min(1, sp / CFG.RUN_SPEED) * 0.7;
+  u.phase = (u.phase ?? 0) + step * sp * 2.4;
+  const swing = Math.sin(u.phase);
+  const moving = sp >= 0.3;
+
+  // Target angles are 0 when standing still; limbs ease toward their target.
+  const k = Math.min(1, step * LIMB_EASE_PER_S);
+  const targets = moving
+    ? { legL: swing * amp, legR: -swing * amp, armL: -swing * ARM_SWING * amp, armR: swing * ARM_SWING * amp }
+    : { legL: 0, legR: 0, armL: 0, armR: 0 };
+  for (const name of ['legL', 'legR', 'armL', 'armR']) {
+    const limb = p[name];
+    limb.rotation.x += (targets[name] - limb.rotation.x) * k;
+  }
+
+  // Breathing fades in when idle and out when moving.
+  const idleTarget = moving ? 0 : 1;
+  u.idleW = (u.idleW ?? 0) + (idleTarget - (u.idleW ?? 0)) * Math.min(1, step * 6);
+  const breath = 0.02 * Math.sin(timeSec * 2.2) * u.idleW;
+  p.torso.scale.y = 1 + breath;
+  p.head.position.y = 1.65 + (p.torso.scale.y - 1) * 0.31;
 }
 
 // Three stacked brown spheres, about 0.22m tall, origin at the floor.

@@ -28,6 +28,7 @@ const noopHandle = () => ({ real: false, stop() {}, setPosition() {}, setVolume(
 export function createAudioManager({ basePath = '/assets/sfx/', names = CFG.SFX } = {}) {
   const root = resolveBase(basePath);
   const buffers = new Map();
+  const loads = new Map(); // name -> promise of its (single) load attempt
   const fallback = new Set();
   let ctx = null;
   let master = null;
@@ -72,6 +73,19 @@ export function createAudioManager({ basePath = '/assets/sfx/', names = CFG.SFX 
     if (buf) buffers.set(name, buf);
   }
 
+  // One load attempt per name, shared by preload and lazy play. Never rejects.
+  function ensureLoad(name) {
+    if (!loads.has(name)) {
+      loads.set(
+        name,
+        loadOne(name).catch(() => {
+          fallback.add(name);
+        }),
+      );
+    }
+    return loads.get(name);
+  }
+
   async function doPreload() {
     try {
       ensureCtx();
@@ -82,7 +96,7 @@ export function createAudioManager({ basePath = '/assets/sfx/', names = CFG.SFX 
             fallback.add(name);
             return Promise.resolve();
           }
-          return loadOne(name).catch(() => fallback.add(name));
+          return ensureLoad(name);
         }),
       );
     } catch {
@@ -146,6 +160,13 @@ export function createAudioManager({ basePath = '/assets/sfx/', names = CFG.SFX 
         maxDistance = 60,
         rolloff = 1.2,
       } = opts;
+      // Lazy names (e.g. 'noises/noise07') are fetched on first use. This call gets a
+      // no-op handle; later calls play once the buffer is ready.
+      try {
+        if (ctx && !buffers.has(name) && !loads.has(name)) ensureLoad(name);
+      } catch {
+        // Never throws.
+      }
       const buf = buffers.get(name);
       if (!ctx || !buf || !master) return noopHandle();
       try {

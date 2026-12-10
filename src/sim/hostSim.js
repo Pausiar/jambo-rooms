@@ -5,21 +5,26 @@
 // objects passed to onEvent callbacks as (ev, toPid|null).
 import { CFG } from '../config.js';
 import { createWorld } from '../world/mapgen.js';
+import { computePieces } from '../world/pieces.js';
 import { mulberry32 } from '../util/rng.js';
 import { clamp, dist2D, normalize, forwardFromYawPitch } from '../util/math.js';
-import { EV, MSG, r2 } from '../net/protocol.js';
+import { EV, MSG, r2, sanitizeChat } from '../net/protocol.js';
 import { createDirector } from './director.js';
 import { createProjectileSystem } from './projectiles.js';
 import * as clockMod from './entities/clock.js';
 import * as chaserMod from './entities/chaser.js';
 import * as inkMod from './entities/inkThrower.js';
 import * as dogMod from './entities/dog.js';
+import * as footMod from './entities/nutellaFoot.js';
+import * as wallMod from './entities/wallChar.js';
+import * as bondMod from './entities/bond.js';
+import * as rabbitMod from './entities/rabbit.js';
 
 const keyOf = (pt) => `${pt.x},${pt.z}`;
 
 export class HostSim {
-  // entityModules: optional partial registry {clock, chaser, ink, dog} that
-  // overrides the real entity modules (used by tests).
+  // entityModules: optional partial registry (keyed by kind) that overrides the
+  // real entity modules (used by tests).
   constructor({
     seed = 0,
     cfg = CFG,
@@ -31,16 +36,28 @@ export class HostSim {
     this.now = now;
     this.seed = seed >>> 0;
     this.rng = rng ?? mulberry32((this.seed ^ 0x9e37) >>> 0);
-    this.modules = { clock: clockMod, chaser: chaserMod, ink: inkMod, dog: dogMod, ...(entityModules ?? {}) };
+    this.modules = {
+      clock: clockMod,
+      chaser: chaserMod,
+      ink: inkMod,
+      dog: dogMod,
+      foot: footMod,
+      wallchar: wallMod,
+      bond: bondMod,
+      rabbit: rabbitMod,
+      ...(entityModules ?? {}),
+    };
 
     this.world = createWorld(this.seed, cfg);
     this._spawnPts = this.world.spawnPointsAroundOrigin(cfg.MAX_PLAYERS);
+    this.pieces = computePieces(this.world, cfg);
 
     this.state = 'lobby';
     this.players = new Map();
     this.ents = new Map();
     this.decals = [];
     this.poops = [];
+    this.collected = new Map(); // piece idx -> {pid, name, at}; team-shared
     this.hostPid = null;
     this.startedAt = 0;
     this.tick = 0;
@@ -56,6 +73,9 @@ export class HostSim {
       rng: this.rng,
       get world() {
         return sim.world;
+      },
+      get state() {
+        return sim.state;
       },
       now: () => sim.now(),
       get players() {
@@ -74,6 +94,8 @@ export class HostSim {
       emit: (ev, toPid = null) => sim.emit(ev, toPid),
       damage: (pid, amount, cause) => sim.damage(pid, amount, cause),
       kill: (pid, cause) => sim.kill(pid, cause),
+      killEntity: (id, opts) => sim.killEntity(id, opts),
+      getEnt: (id) => sim.ents.get(id) ?? null,
       spawnEntity: (kind, params) => sim.spawnEntity(kind, params),
       newId: (prefix) => sim.newId(prefix),
       spawnProjectile: (p) => sim.proj.spawn(p),
@@ -141,6 +163,7 @@ export class HostSim {
       lastPos: { x: spawn.x, z: spawn.z, t: now },
       combo: { target: null, count: 0 },
       lastInteractAt: -Infinity,
+      lastChatAt: -Infinity,
       deathAt: 0,
       cause: null,
     };
@@ -173,6 +196,7 @@ export class HostSim {
     this.seed = seed;
     this.world = createWorld(seed, this.cfg);
     this._spawnPts = this.world.spawnPointsAroundOrigin(this.cfg.MAX_PLAYERS);
+    this.pieces = computePieces(this.world, this.cfg);
   }
 
   startRound(newSeed) {
@@ -184,6 +208,7 @@ export class HostSim {
     this.proj.clear();
     this.decals = [];
     this.poops = [];
+    this.collected = new Map();
     this.director.reset();
 
     this.startedAt = this.now();
@@ -233,11 +258,16 @@ export class HostSim {
       case MSG.THROW:
         this._onThrow(p, msg);
         return;
+      case MSG.CHAT:
+        this._onChat(p, msg.text);
+        return;
       case MSG.START:
         if (pid === this.hostPid && this.state === 'lobby') this.startRound();
         return;
       case MSG.RESTART:
-        if (pid === this.hostPid && this.state === 'over') this.startRound(this._newSeed());
+        if (pid === this.hostPid && (this.state === 'over' || this.state === 'won')) {
+          this.startRound(this._newSeed());
+        }
         return;
       default:
         return;
@@ -263,14 +293,53 @@ export class HostSim {
     p.lastPos = { x: p.x, z: p.z, t: now };
   }
 
+  // Chat: any state, dead players included. Sanitized on both ends; at most one
+  // accepted message per MIN_INTERVAL_MS per player (dropped ones do not reset it).
+  _onChat(p, text) {
+    const t = sanitizeChat(text, this.cfg.CHAT.MAX_LEN);
+    if (!t) return;
+    const now = this.now();
+    if (now - p.lastChatAt < this.cfg.CHAT.MIN_INTERVAL_MS) return;
+    p.lastChatAt = now;
+    this.emit({ e: EV.CHAT, pid: p.id, name: p.name, color: p.color, text: t });
+  }
+
   _onInteract(p, target) {
     if (this.state !== 'playing' || !p.alive || typeof target !== 'string') return;
     if (target.startsWith('cb_')) {
       this._onCable(p, target);
       return;
     }
+    if (target.startsWith('pc_')) {
+      this._onPiece(p, target);
+      return;
+    }
     const ent = this.ents.get(target);
-    if (!ent || ent.kind !== 'dog') return;
+    if (!ent) return;
+    switch (ent.kind) {
+      case 'dog':
+        this._onDog(p, ent);
+        return;
+      case 'wallchar':
+        this._onWallchar(p, ent);
+        return;
+      case 'rabbit':
+        this._onRabbit(p, ent);
+        return;
+      default:
+        return;
+    }
+  }
+
+  _onPiece(p, target) {
+    const idx = Number(target.slice(3));
+    const piece = Number.isInteger(idx) ? this.pieces[idx] : undefined;
+    if (!piece) return;
+    if (dist2D(p.x, p.z, piece.x, piece.z) > this.cfg.INTERACT_RANGE + 1) return;
+    this._collectPiece(p, idx);
+  }
+
+  _onDog(p, ent) {
     const cfg = this.cfg;
     const now = this.now();
     if (dist2D(p.x, p.z, ent.x, ent.z) > cfg.INTERACT_RANGE + 1) return;
@@ -288,6 +357,24 @@ export class HostSim {
         this.emit({ e: EV.ITEM_GIVEN, pid: p.id, item: 'cushion' });
       }
     }
+  }
+
+  _onWallchar(p, ent) {
+    const cfg = this.cfg;
+    const now = this.now();
+    if (dist2D(p.x, p.z, ent.x, ent.z) > cfg.INTERACT_RANGE + cfg.WALLCHAR.INTERACT_SLACK) return;
+    if (now - p.lastInteractAt < cfg.DOG.INTERACT_COOLDOWN_MS) return;
+    p.lastInteractAt = now;
+
+    this.modules.wallchar?.onInteract?.(ent, p.id, this.ctx);
+    p.combo = { target: ent.id, count: 1 };
+  }
+
+  // The rabbit allows one activation per player; the entity module enforces that.
+  _onRabbit(p, ent) {
+    const cfg = this.cfg;
+    if (dist2D(p.x, p.z, ent.x, ent.z) > cfg.INTERACT_RANGE + cfg.RABBIT.INTERACT_RANGE_BONUS) return;
+    this.modules.rabbit?.onInteract?.(ent, p.id, this.ctx);
   }
 
   _onCable(p, id) {
@@ -344,6 +431,36 @@ export class HostSim {
     });
   }
 
+  // ---- pieces ----------------------------------------------------------
+
+  // Team-shared collection. Idempotent per index; emits pieceCollected once.
+  _collectPiece(p, idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.pieces.length) return false;
+    if (this.collected.has(idx)) return false;
+    this.collected.set(idx, { pid: p.id, name: p.name, at: this.now() });
+    this.emit({
+      e: EV.PIECE_COLLECTED,
+      idx,
+      pid: p.id,
+      name: p.name,
+      got: this.collected.size,
+      total: this.pieces.length,
+    });
+    return true;
+  }
+
+  _autoPickup() {
+    const R = this.cfg.PIECES.PICKUP_RADIUS;
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      for (let idx = 0; idx < this.pieces.length; idx++) {
+        const piece = this.pieces[idx];
+        if (this.collected.has(idx)) continue;
+        if (dist2D(p.x, p.z, piece.x, piece.z) <= R) this._collectPiece(p, idx);
+      }
+    }
+  }
+
   // ---- damage / death -------------------------------------------------
 
   damage(pid, amount, cause) {
@@ -362,6 +479,31 @@ export class HostSim {
     p.deathAt = this.now();
     p.cause = cause;
     this.emit({ e: EV.DEATH, pid: p.id, cause });
+  }
+
+  // Removes an entity and announces it. A dead chaser dismisses every 007 bond.
+  // Returns false when the id is not (or no longer) an entity.
+  killEntity(id, { cause, by = null } = {}) {
+    const ent = this.ents.get(id);
+    if (!ent) return false;
+    this._removeEnt(id);
+    this.emit({
+      e: EV.ENT_DEATH,
+      id,
+      k: ent.kind,
+      x: r2(ent.x),
+      y: 0,
+      z: r2(ent.z),
+      cause,
+      by,
+      byName: by !== null ? (this.players.get(by)?.name ?? null) : null,
+    });
+    if (ent.kind === 'chaser') {
+      for (const b of [...this.ents.values()]) {
+        if (b.kind === 'bond') this.modules.bond?.dismiss?.(b);
+      }
+    }
+    return true;
   }
 
   // ---- entities / decals / poops --------------------------------------
@@ -414,17 +556,34 @@ export class HostSim {
     this.director.update(dt);
 
     for (const ent of [...this.ents.values()]) {
+      // An entity may have been killed earlier in this loop (e.g. by a bond).
+      if (!this.ents.has(ent.id)) continue;
       const mod = this.modules[ent.kind];
       const keep = mod?.update ? mod.update(ent, dt, this.ctx) !== false : true;
       if (!keep) this._removeEnt(ent.id);
     }
 
     this.proj.step(dt);
+    this._autoPickup();
+
+    if (this.pieces.length > 0 && this.collected.size >= this.pieces.length) {
+      this.state = 'won';
+      this.emit({
+        e: EV.WIN,
+        timeMs: Math.round(this.now() - this.startedAt),
+        collected: [...this.collected.entries()].map(([idx, c]) => ({ idx, pid: c.pid, name: c.name })),
+      });
+      return;
+    }
 
     const list = [...this.players.values()];
     if (list.length > 0 && list.every((p) => !p.alive)) {
       this.state = 'over';
-      this.emit({ e: EV.GAME_OVER, survivalMs: Math.round(this.now() - this.startedAt) });
+      this.emit({
+        e: EV.GAME_OVER,
+        survivalMs: Math.round(this.now() - this.startedAt),
+        got: this.collected.size,
+      });
     }
   }
 
@@ -448,6 +607,7 @@ export class HostSim {
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),
       projs: this.proj.toSnap(),
+      got: [...this.collected.keys()],
     };
   }
 
@@ -471,13 +631,14 @@ export class HostSim {
       })),
       decals: this.decals.map((d) => ({ ...d })),
       poops: this.poops.map((q) => ({ ...q })),
+      got: [...this.collected.keys()],
     };
   }
 
   // ---- debug hooks (solo/test) ----------------------------------------
 
-  debugSpawn(kind, x, z) {
-    return this.spawnEntity(kind, { x, z, ry: 0 });
+  debugSpawn(kind, x, z, extra = {}) {
+    return this.spawnEntity(kind, { x, z, ry: 0, ...extra });
   }
 
   debugGiveItem(pid, item) {
@@ -489,5 +650,16 @@ export class HostSim {
 
   debugDamage(pid, n) {
     this.damage(String(pid), n, 'debug');
+  }
+
+  debugCollectAll(pid) {
+    const p = this.players.get(String(pid));
+    if (!p) return;
+    for (let idx = 0; idx < this.pieces.length; idx++) this._collectPiece(p, idx);
+  }
+
+  debugNutella(pid) {
+    const p = this.players.get(String(pid));
+    if (p) this.emit({ e: EV.NUTELLA_HIT, pid: p.id }, p.id);
   }
 }

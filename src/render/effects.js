@@ -19,6 +19,33 @@ const INK_BURST_DRAG = 0.8;
 
 const _up = new THREE.Vector3(0, 0, 1);
 
+const TRACER_COLOR = 0xffe08a;
+const TRACER_MS = 120;
+const FLASH_MS = 60;
+const FLASH_SIZE = 0.25;
+
+// Soft radial glow, shared by piece halos and muzzle flashes. Built lazily so
+// the module stays importable without a DOM.
+let haloTex = null;
+export function getHaloTexture() {
+  if (!haloTex) {
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const g = cv.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(255,240,190,1)');
+    grad.addColorStop(0.4, 'rgba(255,220,140,0.5)');
+    grad.addColorStop(1, 'rgba(255,220,140,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    haloTex = new THREE.CanvasTexture(cv);
+    haloTex.colorSpace = THREE.SRGBColorSpace;
+    haloTex.userData.shared = true;
+  }
+  return haloTex;
+}
+
 function hashId(value) {
   const str = String(value);
   let h = 2166136261;
@@ -286,9 +313,74 @@ export function createEffects(scene, tex) {
     });
   }
 
+  // ---- Shot tracers -------------------------------------------------------
+
+  const tracers = []; // {line, lineMat, flash, flashMat, geo, age}
+
+  function tracer(x, y, z, tx, ty, tz) {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(x, y, z),
+      new THREE.Vector3(tx, ty, tz),
+    ]);
+    const lineMat = new THREE.LineBasicMaterial({
+      color: TRACER_COLOR,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    const line = new THREE.Line(geo, lineMat);
+    line.frustumCulled = false;
+    fxGroup.add(line);
+
+    const flashMat = new THREE.SpriteMaterial({
+      map: getHaloTexture(),
+      color: TRACER_COLOR,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    const flash = new THREE.Sprite(flashMat);
+    flash.position.set(x, y, z);
+    flash.scale.set(FLASH_SIZE, FLASH_SIZE, 1);
+    fxGroup.add(flash);
+
+    tracers.push({ line, lineMat, flash, flashMat, geo, age: 0 });
+  }
+
+  function removeTracer(t) {
+    fxGroup.remove(t.line);
+    fxGroup.remove(t.flash);
+    t.geo.dispose();
+    t.lineMat.dispose();
+    t.flashMat.dispose();
+  }
+
+  function updateTracers(dt) {
+    for (let i = tracers.length - 1; i >= 0; i--) {
+      const t = tracers[i];
+      t.age += dt;
+      const ms = t.age * 1000;
+      if (ms >= TRACER_MS) {
+        removeTracer(t);
+        tracers.splice(i, 1);
+        continue;
+      }
+      t.lineMat.opacity = 1 - ms / TRACER_MS;
+      if (ms >= FLASH_MS) {
+        fxGroup.remove(t.flash); // material is disposed in removeTracer
+      } else {
+        t.flashMat.opacity = 1 - ms / FLASH_MS;
+      }
+    }
+  }
+
   // ---- Frame update -------------------------------------------------------
 
   function update(dt = 0, _camera) {
+    updateTracers(dt);
+
     for (let i = sprites.length - 1; i >= 0; i--) {
       const s = sprites[i];
       s.age += dt;
@@ -350,6 +442,8 @@ export function createEffects(scene, tex) {
     sprites.length = 0;
     for (const b of bursts) removeBurst(b);
     bursts.length = 0;
+    for (const t of tracers) removeTracer(t);
+    tracers.length = 0;
   }
 
   function dispose() {
@@ -365,6 +459,7 @@ export function createEffects(scene, tex) {
     addPoop,
     explosion,
     inkBurst,
+    tracer,
     clearAll,
     update,
     dispose,
