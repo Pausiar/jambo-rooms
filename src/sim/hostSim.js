@@ -126,6 +126,10 @@ export class HostSim {
   }
 
   emit(ev, toPid = null) {
+    if (ev.e === EV.VEIL_HIT) {
+      const q = this.players.get(String(ev.pid));
+      if (q) q.veilUntil = this.now() + this.cfg.PREACHER.OVERLAY_MS;
+    }
     for (const cb of [...this._listeners]) cb(ev, toPid);
   }
 
@@ -177,6 +181,7 @@ export class HostSim {
       deathAt: 0,
       cause: null,
       buff: null, // {kind, until, mult} or null
+      veilUntil: 0, // black veil on the player until this time (ms)
     };
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
@@ -244,6 +249,7 @@ export class HostSim {
       p.deathAt = 0;
       p.cause = null;
       p.buff = null;
+      p.veilUntil = 0;
       spawns[p.id] = { x: s.x, z: s.z };
     }
 
@@ -551,6 +557,7 @@ export class HostSim {
     p.deathAt = this.now();
     p.cause = cause;
     p.buff = null;
+    p.veilUntil = 0;
     this.emit({ e: EV.DEATH, pid: p.id, cause });
   }
 
@@ -677,6 +684,7 @@ export class HostSim {
         hp: p.hp,
         alive: p.alive,
         item: p.item,
+        vl: now < p.veilUntil ? 1 : 0,
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),
       projs: this.proj.toSnap(),

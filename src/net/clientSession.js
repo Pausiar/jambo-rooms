@@ -303,7 +303,7 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
       .filter((p) => lp.has(p.id))
       .map((p) => {
         const l = lp.get(p.id);
-        return { ...p, hp: l.hp, alive: l.alive, item: l.item };
+        return { ...p, hp: l.hp, alive: l.alive, item: l.item, vl: l.vl ?? 0 };
       });
     return view;
   }

@@ -554,3 +554,19 @@ test('restart recomputes pieces for the new seed', () => {
   assert.equal(sim.state, 'playing');
   assert.deepEqual(sim.pieces, computePieces(sim.world, CFG));
 });
+
+test('veilHit marks the player in snapshots (vl) for OVERLAY_MS, so other players can see the burka', () => {
+  const { sim, clock } = makeSim();
+  sim.addPlayer('H', 'Ana');
+  sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  const vl = (id) => sim.buildSnapshot().players.find((q) => q.id === id).vl;
+  assert.equal(vl('H'), 0);
+  sim.emit({ e: 'veilHit', pid: 'H' }, 'H');
+  assert.equal(vl('H'), 1);
+  assert.equal(vl('C'), 0, 'only the touched player');
+  clock.t += CFG.PREACHER.OVERLAY_MS - 1;
+  assert.equal(vl('H'), 1);
+  clock.t += 2;
+  assert.equal(vl('H'), 0, 'veil ends with the overlay');
+});

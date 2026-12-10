@@ -7,6 +7,7 @@ import {
   buildFittedBillboard,
   setFittedTexture,
   buildPlayerAvatar,
+  setBurka,
   animateAvatar,
   buildPenMesh,
   buildCushionMesh,
@@ -413,6 +414,7 @@ export function createEntityViews(scene, tex) {
       entry.root.position.set(p.x, 0, p.z);
       entry.root.rotation.y = p.yaw ?? 0;
       entry.root.visible = p.alive !== false;
+      setBurka(entry.avatar, p.vl === 1);
       trackPlayerSpeed(entry, p.x, p.z, step);
       animateAvatar(entry.avatar, entry.speed, step, timeSec);
     }

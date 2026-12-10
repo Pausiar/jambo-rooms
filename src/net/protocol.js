@@ -53,6 +53,7 @@ export const EV = Object.freeze({
 });
 
 // Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
+//   (snapshot players also carry vl: 1 while a black veil is on them)
 //   foot     s: walk|leave
 //   preacher s: walk|leave
 //   vale     s: walk|leave

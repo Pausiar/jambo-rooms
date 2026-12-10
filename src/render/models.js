@@ -313,6 +313,54 @@ export function buildPlayerAvatar(colorHex, faceIndex = 0) {
   return g;
 }
 
+// Black burka: a long dress over body and limbs, a hood over the head and a thin eye slit
+// showing skin and eyes on the front (-Z). Shared geometry/material, so disposeTree skips them.
+let burkaShared = null;
+function getBurkaShared() {
+  if (burkaShared) return burkaShared;
+  const black = flag(new THREE.MeshLambertMaterial({ color: 0x0a0a0a }));
+  const skin = flag(new THREE.MeshBasicMaterial({ color: 0xd9a37a }));
+  const eye = flag(new THREE.MeshBasicMaterial({ color: 0x1a0f08 }));
+  burkaShared = {
+    black, skin, eye,
+    dressGeo: flag(new THREE.CylinderGeometry(0.38, 0.44, 1.6, 12)),
+    hoodGeo: flag(new THREE.BoxGeometry(HEAD_SIZE * 1.18, HEAD_SIZE * 1.22, HEAD_SIZE * 1.18)),
+    slitGeo: flag(new THREE.PlaneGeometry(HEAD_SIZE * 0.82, HEAD_SIZE * 0.14)),
+    eyeGeo: flag(new THREE.PlaneGeometry(HEAD_SIZE * 0.14, HEAD_SIZE * 0.07)),
+  };
+  return burkaShared;
+}
+
+// Shows or hides the burka on an avatar built by buildPlayerAvatar. Idempotent.
+export function setBurka(avatar, on) {
+  const u = avatar.userData;
+  if (!!u.burka === !!on) return;
+  if (!on) {
+    avatar.remove(u.burka);
+    u.burka = null;
+    return;
+  }
+  const s = getBurkaShared();
+  const g = new THREE.Group();
+  g.name = 'burka';
+  const dress = new THREE.Mesh(s.dressGeo, s.black);
+  dress.position.set(0, 0.85, 0);
+  const hood = new THREE.Mesh(s.hoodGeo, s.black);
+  hood.position.set(0, 1.65, 0);
+  const frontZ = -(HEAD_SIZE * 0.59 + 0.002); // just outside the hood's front face
+  const slit = new THREE.Mesh(s.slitGeo, s.skin);
+  slit.position.set(0, 1.67, frontZ);
+  slit.rotation.y = Math.PI;
+  const eyeL = new THREE.Mesh(s.eyeGeo, s.eye);
+  eyeL.position.set(-HEAD_SIZE * 0.17, 1.67, frontZ - 0.001);
+  eyeL.rotation.y = Math.PI;
+  const eyeR = eyeL.clone();
+  eyeR.position.x = HEAD_SIZE * 0.17;
+  g.add(dress, hood, slit, eyeL, eyeR);
+  avatar.add(g);
+  u.burka = g;
+}
+
 // Walk cycle and idle breathing. speed in m/s; dt in s; timeSec is a running clock.
 export function animateAvatar(avatar, speed, dt, timeSec) {
   const u = avatar.userData;
