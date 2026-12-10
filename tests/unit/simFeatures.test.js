@@ -52,6 +52,8 @@ function makeModules(ctl) {
     wallchar: fakeModule('wallchar'),
     bond,
     rabbit: fakeModule('rabbit'),
+    vending: fakeModule('vending'),
+    bread: fakeModule('bread'),
   };
 }
 

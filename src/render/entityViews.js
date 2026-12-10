@@ -11,6 +11,8 @@ import {
   buildPenMesh,
   buildCushionMesh,
   buildNameTag,
+  buildVendingMachine,
+  buildBreadMesh,
 } from './models.js';
 import { getHaloTexture } from './effects.js';
 
@@ -49,9 +51,18 @@ const PIECE_HALO_SIZE = 1.6;
 const PIECE_HALO_OPACITY = 0.35;
 const PIECE_SPIN = 1.2; // rad/s
 const PIECE_BOB_M = 0.12;
+const BREAD_EAT_MS = 350; // an eaten bread shrinks to nothing over this long
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const lerp = (a, b, t) => a + (b - a) * t;
+
+// Stable 0..TAU phase from an entity id string.
+function hashPhase(id) {
+  let h = 0;
+  const s = String(id);
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 1000) / 1000 * TAU;
+}
 
 function toList(c) {
   if (!c) return [];
@@ -110,6 +121,15 @@ export function createEntityViews(scene, tex) {
   function createEnt(e) {
     const root = new THREE.Group();
     root.name = 'ent:' + e.k;
+    if (e.k === 'vending') {
+      const model = buildVendingMachine();
+      root.add(model);
+      return { kind: 'vending', root, model, lit: null, dm: false };
+    }
+    if (e.k === 'bread') {
+      root.add(buildBreadMesh());
+      return { kind: 'bread', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
+    }
     if (e.k === 'clock') {
       root.add(buildClockModel(loadImg(IMG.clock)));
       return { kind: 'clock', root, mesh: null, state: null, stateT: 0, age: 0, dm: false };
@@ -146,6 +166,31 @@ export function createEntityViews(scene, tex) {
     if (entry.kind === 'clock') {
       // Clock front is local +Z; ry is the sim's facing (same as dog: forward = (sin ry, cos ry)).
       root.rotation.y = e.ry ?? 0;
+      return;
+    }
+
+    if (entry.kind === 'vending') {
+      // Flat on the wall like wallchar. Lights dim during cooldown.
+      root.rotation.y = e.ry ?? 0;
+      const ready = state === 'ready';
+      if (ready !== entry.lit) {
+        entry.lit = ready;
+        entry.model.userData.setLit(ready);
+      }
+      return;
+    }
+
+    if (entry.kind === 'bread') {
+      // Bob (phase from the id so breads do not move in sync), slow spin.
+      // Eaten: shrink away. The shared geometry means no per-instance fade.
+      const cfg = CFG.BREAD;
+      const eaten = state === 'eaten';
+      const k = eaten ? 1 - clamp01(t / BREAD_EAT_MS) : 1;
+      root.visible = k > 0;
+      root.scale.setScalar(Math.max(k, 0.0001));
+      root.position.y = cfg.BASE_Y + cfg.BOB_M * Math.sin(entry.age * 2 + entry.phase);
+      entry.spin += dt * cfg.SPIN;
+      root.rotation.y = entry.spin;
       return;
     }
 

@@ -348,3 +348,199 @@ export function buildNameTag(name, color) {
   sprite.name = 'nameTag';
   return sprite;
 }
+
+// ---- Vending machine and bread (plan 3, W4) ---------------------------------
+// Canvas textures are built lazily (no DOM work at import time) and cached as
+// module singletons flagged userData.shared, so disposeTree leaves them alone.
+
+let fantaTex = null;
+let fantaLabelTex = null;
+
+function makeCanvasTexture(w, h, draw) {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  draw(cv.getContext('2d'), w, h);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.userData.shared = true;
+  return tex;
+}
+
+// Front glass art: orange gradient, a blue FANTA logo, and 3 shelves of 4 cans.
+function fantaTexture() {
+  if (fantaTex) return fantaTex;
+  fantaTex = makeCanvasTexture(256, 512, (g, W, H) => {
+    const grad = g.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#ff8c00');
+    grad.addColorStop(1, '#ffb000');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+
+    // Logo plate.
+    g.fillStyle = '#1438a0';
+    g.fillRect(14, 14, W - 28, 96);
+    g.fillStyle = '#ffffff';
+    g.font = 'bold 56px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('FANTA', W / 2, 62);
+
+    // Shelves: each has 4 cans standing on a dark shelf line.
+    const cellW = (W - 40) / 4;
+    for (let shelf = 0; shelf < 3; shelf++) {
+      const top = 150 + shelf * 115;
+      for (let c = 0; c < 4; c++) {
+        const x = 20 + c * cellW + 4;
+        const cw = cellW - 8;
+        const cy = top + 8;
+        const ch = 88;
+        g.fillStyle = '#ff6a00';
+        g.fillRect(x, cy + 6, cw, ch - 12);
+        g.fillStyle = '#ffd27a';
+        g.beginPath();
+        g.ellipse(x + cw / 2, cy + 6, cw / 2, 6, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#ff6a00';
+        g.beginPath();
+        g.ellipse(x + cw / 2, cy + ch - 6, cw / 2, 6, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#1e3fb0';
+        g.fillRect(x, cy + 32, cw, 20);
+        g.fillStyle = '#ffffff';
+        g.fillRect(x, cy + 30, cw, 3);
+        g.fillRect(x, cy + 52, cw, 3);
+      }
+      g.fillStyle = '#3a2008';
+      g.fillRect(14, top + 104, W - 28, 6);
+    }
+  });
+  return fantaTex;
+}
+
+// Label band: white FANTA with a blue outline on orange.
+function fantaLabelTexture() {
+  if (fantaLabelTex) return fantaLabelTex;
+  fantaLabelTex = makeCanvasTexture(512, 128, (g, W, H) => {
+    g.fillStyle = '#ff8c00';
+    g.fillRect(0, 0, W, H);
+    g.font = 'bold 96px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.strokeStyle = '#1438a0';
+    g.lineWidth = 12;
+    g.strokeText('FANTA', W / 2, H / 2 + 4);
+    g.fillStyle = '#ffffff';
+    g.fillText('FANTA', W / 2, H / 2 + 4);
+  });
+  return fantaLabelTex;
+}
+
+// Orange vending machine, origin on the floor at the wall: back face z=0,
+// front z=DEPTH, +Z is the wall normal (same convention as wallchar).
+export function buildVendingMachine() {
+  const { WIDTH: W, HEIGHT: H, DEPTH: D } = CFG.VENDING;
+  const PLINTH_H = 0.12;
+  const g = new THREE.Group();
+  g.name = 'vending';
+
+  // Per-instance materials, so dimming one machine leaves the others alone.
+  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xd4431a });
+  const plinthMat = new THREE.MeshLambertMaterial({ color: 0x2a1a10 });
+  const panelMat = new THREE.MeshLambertMaterial({ color: 0x3a3a40 });
+  const chromeMat = new THREE.MeshLambertMaterial({ color: 0xb8b8c0 });
+  const blackMat = new THREE.MeshLambertMaterial({ color: 0x080808 });
+  const btnMat = new THREE.MeshLambertMaterial({ color: 0x303030, emissive: 0x000000 });
+  const glassMat = new THREE.MeshBasicMaterial({ map: fantaTexture(), color: 0xffffff, fog: true });
+  const labelMat = new THREE.MeshBasicMaterial({ map: fantaLabelTexture(), color: 0xffffff, fog: true });
+
+  g.add(box(W, PLINTH_H, D, plinthMat, 0, PLINTH_H / 2, D / 2, 'plinth'));
+  g.add(box(W, H - PLINTH_H, D, bodyMat, 0, PLINTH_H + (H - PLINTH_H) / 2, D / 2, 'body'));
+
+  // Glass front, upper-left.
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.25), glassMat);
+  glass.position.set(-0.13, 1.04, D + 0.005);
+  glass.name = 'glass';
+  g.add(glass);
+
+  // Top label band.
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), labelMat);
+  label.position.set(0, 1.79, D + 0.004);
+  label.name = 'label';
+  g.add(label);
+
+  // Right column: payment panel with coin slot and two buttons.
+  const panel = box(0.26, 1.25, 0.012, panelMat, 0.35, 1.04, D + 0.006, 'panel');
+  g.add(panel);
+  g.add(box(0.08, 0.06, 0.01, chromeMat, 0.35, 1.45, D + 0.016, 'coinBezel'));
+  g.add(box(0.04, 0.012, 0.012, blackMat, 0.35, 1.45, D + 0.021, 'coinSlot'));
+  const buttons = [];
+  for (const bx of [0.3, 0.4]) {
+    const b = box(0.05, 0.05, 0.02, btnMat, bx, 1.2, D + 0.014, 'button');
+    buttons.push(b);
+    g.add(b);
+  }
+
+  // Dispenser flap at the bottom, a black recessed slot with a hinge bar.
+  g.add(box(0.6, 0.22, 0.02, blackMat, 0, 0.26, D + 0.006, 'flap'));
+  g.add(box(0.6, 0.015, 0.03, chromeMat, 0, 0.375, D + 0.02, 'hinge'));
+
+  // lit=true: glass and label full brightness, buttons glow green.
+  // lit=false (cooldown): glass and label dimmed, buttons dark.
+  g.userData.setLit = (on) => {
+    const v = on ? 0xffffff : 0x4a4a4a;
+    glassMat.color.setHex(v);
+    labelMat.color.setHex(v);
+    btnMat.emissive.setHex(on ? 0x14c850 : 0x000000);
+    btnMat.emissiveIntensity = on ? 1 : 0;
+  };
+  g.userData.setLit(true);
+  return g;
+}
+
+// Baguette: shared geometry and materials (userData.shared), so disposeTree
+// leaves them alone and up to 6 instances reuse one set.
+let breadShared = null;
+
+function getBreadShared() {
+  if (breadShared) return breadShared;
+  const { LENGTH } = CFG.BREAD;
+  const r = 0.075;
+  const straight = LENGTH - 2 * r;
+  // Capsule along local Y, rotated to lie along X, then squashed in Y.
+  const loafGeo = new THREE.CapsuleGeometry(r, straight, 4, 10);
+  loafGeo.rotateZ(Math.PI / 2);
+  loafGeo.scale(1, 0.85, 1);
+  const markGeo = new THREE.BoxGeometry(0.035, 0.01, 0.1);
+  breadShared = {
+    loafGeo: flag(loafGeo),
+    markGeo: flag(markGeo),
+    loafMat: flag(new THREE.MeshLambertMaterial({ color: 0xd99a4e })),
+    markMat: flag(new THREE.MeshLambertMaterial({ color: 0xf2d6a0 })),
+  };
+  return breadShared;
+}
+
+// Baguette, about LENGTH (0.9 m) along local X, centred at the origin.
+export function buildBreadMesh() {
+  const s = getBreadShared();
+  const g = new THREE.Group();
+  g.name = 'bread';
+  const loaf = new THREE.Mesh(s.loafGeo, s.loafMat);
+  loaf.name = 'loaf';
+  g.add(loaf);
+  const top = 0.075 * 0.85;
+  [-0.27, -0.09, 0.09, 0.27].forEach((x, i) => {
+    const mark = new THREE.Mesh(s.markGeo, s.markMat);
+    mark.position.set(x, top, 0);
+    mark.rotation.y = 0.5; // diagonal score
+    mark.name = 'score' + i;
+    g.add(mark);
+  });
+  return g;
+}
+
+// Alias kept for the name used in the W4 brief.
+export const buildBreadBar = buildBreadMesh;

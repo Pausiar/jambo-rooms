@@ -53,6 +53,8 @@ function fakeEntities() {
     wallchar: fakeModule('wallchar'),
     bond,
     rabbit: fakeModule('rabbit'),
+    vending: fakeModule('vending'),
+    bread: fakeModule('bread'),
   };
 }
 

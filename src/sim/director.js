@@ -1,5 +1,5 @@
-// Spawn/despawn scheduling for clocks, dogs, chasers, feet, wall characters and
-// rabbits (plan §3.5, PLAN2 B.6, RABBIT.md). Pure JS.
+// Spawn/despawn scheduling for clocks, dogs, chasers, feet, wall characters,
+// rabbits, vending machines and bread (plan §3.5, PLAN2 B.6, RABBIT.md, PLAN3 B.4). Pure JS.
 // The director only decides *when* and *where* to spawn; the entity modules
 // own their own lifetime (they return false from update to despawn).
 import { forwardFromYawPitch, dist2D } from '../util/math.js';
@@ -7,6 +7,7 @@ import { forwardFromYawPitch, dist2D } from '../util/math.js';
 const CLOCK_AVOID_R = 15;   // plan: other clocks are avoided within 15 m
 const DOG_NEAR_M = 40;      // plan: no new dog if one is within 40 m of a player
 const DOG_CHECK_MS = 2000;  // plan: dog check every 2 s
+const VEND_WALLCHAR_AVOID_R = 4; // PLAN3 B.4: vendings keep 4 m from wall characters, and vice versa
 
 // ctx: SimContext (see hostSim.js). Everything is read through ctx at call time.
 export function createDirector(ctx) {
@@ -19,6 +20,8 @@ export function createDirector(ctx) {
   let footActive = false;
   let wallAcc = 0;
   let rabbitAcc = 0;
+  let vendAcc = 0;
+  let breadAcc = 0;
 
   function reset() {
     elapsedMs = 0;
@@ -29,6 +32,8 @@ export function createDirector(ctx) {
     footActive = false;
     wallAcc = 0;
     rabbitAcc = 0;
+    vendAcc = 0;
+    breadAcc = 0;
   }
 
   const randBetween = (a, b) => a + ctx.rng() * (b - a);
@@ -120,10 +125,46 @@ export function createDirector(ctx) {
     const alive = ctx.alivePlayers();
     if (alive.length === 0) return;
     const p = alive[pickIndex(alive.length)];
-    const avoid = wallchars.map((w) => ({ x: w.x, z: w.z, r: W.AVOID_R }));
+    const avoid = [
+      ...wallchars.map((w) => ({ x: w.x, z: w.z, r: W.AVOID_R })),
+      ...ctx.entsOfKind('vending').map((v) => ({ x: v.x, z: v.z, r: VEND_WALLCHAR_AVOID_R })),
+    ];
     const spot = ctx.world.findWallSpot?.(ctx.rng, p.x, p.z, W.SPAWN_MIN, W.SPAWN_MAX, { avoid });
     if (!spot) return;
     ctx.spawnEntity('wallchar', { x: spot.x, z: spot.z, nx: spot.nx, nz: spot.nz });
+  }
+
+  // Vending machine on a wall. Cap and chance checks come before any other rng
+  // draw, so a full level draws nothing (PLAN3 B.4).
+  function spawnVending() {
+    const V = cfg.VENDING;
+    const vendings = ctx.entsOfKind('vending');
+    if (vendings.length >= V.MAX) return;
+    if (ctx.rng() >= V.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const avoid = [
+      ...vendings.map((v) => ({ x: v.x, z: v.z, r: V.AVOID_R })),
+      ...ctx.entsOfKind('wallchar').map((w) => ({ x: w.x, z: w.z, r: VEND_WALLCHAR_AVOID_R })),
+    ];
+    const spot = ctx.world.findWallSpot(ctx.rng, p.x, p.z, V.SPAWN_MIN, V.SPAWN_MAX, { avoid });
+    if (!spot) return;
+    ctx.spawnEntity('vending', { x: spot.x, z: spot.z, nx: spot.nx, nz: spot.nz });
+  }
+
+  // Bread on the floor, at most one per check. Cap check before any rng draw.
+  function spawnBread() {
+    const B = cfg.BREAD;
+    const breads = ctx.entsOfKind('bread');
+    if (breads.length >= B.MAX) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const avoid = breads.map((b) => ({ x: b.x, z: b.z, r: B.AVOID_R }));
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, B.SPAWN_MIN, B.SPAWN_MAX, { avoid });
+    if (!spot) return;
+    ctx.spawnEntity('bread', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
   }
 
   function spawnRabbit() {
@@ -143,6 +184,8 @@ export function createDirector(ctx) {
     dogAcc += dtMs;
     wallAcc += dtMs;
     rabbitAcc += dtMs;
+    vendAcc += dtMs;
+    breadAcc += dtMs;
 
     if (clockAcc >= cfg.CLOCK.SPAWN_INTERVAL_MS) {
       clockAcc -= cfg.CLOCK.SPAWN_INTERVAL_MS;
@@ -165,6 +208,14 @@ export function createDirector(ctx) {
     if (rabbitAcc >= cfg.RABBIT.SPAWN_INTERVAL_MS) {
       rabbitAcc -= cfg.RABBIT.SPAWN_INTERVAL_MS;
       spawnRabbit();
+    }
+    if (vendAcc >= cfg.VENDING.CHECK_MS) {
+      vendAcc -= cfg.VENDING.CHECK_MS;
+      spawnVending();
+    }
+    if (breadAcc >= cfg.BREAD.CHECK_MS) {
+      breadAcc -= cfg.BREAD.CHECK_MS;
+      spawnBread();
     }
   }
 

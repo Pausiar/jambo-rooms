@@ -378,10 +378,10 @@ export class HostSim {
     if (!p || !p.alive || !(amount > 0)) return;
     const before = p.hp;
     p.hp = Math.min(this.cfg.MAX_HP, p.hp + amount);
-    this.emit(
-      { e: EV.HEAL, pid: p.id, name: p.name, hp: p.hp, amount: p.hp - before, cause },
-      null,
-    );
+    const gained = p.hp - before;
+    // At full HP nothing was healed: no event, so no false "se ha comido" feed line.
+    if (gained <= 0) return;
+    this.emit({ e: EV.HEAL, pid: p.id, name: p.name, hp: p.hp, amount: gained, cause }, null);
   }
 
   _speedMult(p, now) {
@@ -540,6 +540,7 @@ export class HostSim {
     p.hp = 0;
     p.deathAt = this.now();
     p.cause = cause;
+    p.buff = null;
     this.emit({ e: EV.DEATH, pid: p.id, cause });
   }
 
