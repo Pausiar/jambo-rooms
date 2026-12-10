@@ -15,7 +15,7 @@ import { createInput } from '../player/input.js';
 import { createAudioManager } from '../audio/audioManager.js';
 import { createEntityAudio } from './entityAudio.js';
 import { findInteractTarget } from './interaction.js';
-import { EV } from '../net/protocol.js';
+import { EV, r2 } from '../net/protocol.js';
 import { clamp, forwardFromYawPitch } from '../util/math.js';
 import * as hud from '../ui/hud.js';
 import * as overlays from '../ui/overlays.js';
@@ -91,6 +91,9 @@ export function createClientGame({
   // collected indexes; it only grows within a round (snapshots are merged, never replaced).
   let pieces = [];
   let gotSet = new Set();
+  // Host-clock time from which snapshots belong to the current round. A snapshot built before
+  // the round started still carries the old `got` and must not refill the set.
+  let gotSince = -Infinity;
   let localDead = false;
   let roundStartedAt = null; // host clock (performance.now based), from roundStart.startedAt
   let clockEndsAt = null;    // local performance.now() ms when the clock countdown ends
@@ -178,6 +181,7 @@ export function createClientGame({
   function onRoundStart(ev) {
     resetEffects();
     gotSet = new Set();
+    gotSince = ev.startedAt;
     beginRound(ev.seed, ev.startedAt, ev.spawns?.[localId] ?? null);
   }
 
@@ -375,7 +379,10 @@ export function createClientGame({
   function updateGame(dt, tSec) {
     const snap = session.getLatestSnapshot();
     const view = session.getView();
-    if (snap && Array.isArray(snap.got)) for (const idx of snap.got) gotSet.add(idx);
+    // r2 matches the rounding of snap.time, so a snapshot from before the round never passes.
+    if (snap && Array.isArray(snap.got) && snap.time > r2(gotSince)) {
+      for (const idx of snap.got) gotSet.add(idx);
+    }
     const uncollected = uncollectedPieces();
     const me = snap ? (snap.players.find((p) => p.id === localId) ?? null) : null;
     const alive = screen === 'game' && session.roundState === 'playing' && !localDead && (me ? me.alive : true);
@@ -617,6 +624,7 @@ export function createClientGame({
 
     addRoster(welcome?.players);
     gotSet = new Set(welcome?.got ?? []);
+    gotSince = welcome?.state === 'playing' ? welcome.startedAt : -Infinity;
 
     if (welcome?.state === 'playing') {
       // Late join: spawn alive, with the decals and poops from the welcome.
