@@ -570,3 +570,48 @@ test('veilHit marks the player in snapshots (vl) for OVERLAY_MS, so other player
   clock.t += 2;
   assert.equal(vl('H'), 0, 'veil ends with the overlay');
 });
+
+function makeRealSim() {
+  const clock = { t: 0 };
+  const sim = new HostSim({ seed: 42, cfg: CFG, now: () => clock.t });
+  const events = [];
+  sim.onEvent((ev, toPid) => events.push({ ...ev, to: toPid }));
+  return { sim, clock, events };
+}
+
+test('rada: E gives the radar to the taker, snapshot lists holders, it expires and ends on death', () => {
+  const { sim, clock, events } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  const holders = () => sim.buildSnapshot().rada;
+  assert.deepEqual(holders(), []);
+  const r = sim.spawnEntity('rada', { x: 1, z: 1 });
+  h.x = 1.5;
+  h.z = 1;
+  sim.handleMessage('H', { t: 'interact', target: r.id });
+  const taken = byType(events, 'radaTaken');
+  assert.equal(taken.length, 1);
+  assert.equal(taken[0].pid, 'H');
+  assert.deepEqual(holders(), ['H']);
+  clock.t += CFG.RADA.DURATION_MS + 1;
+  assert.deepEqual(holders(), []);
+  sim.giveRada('H', 10000);
+  assert.deepEqual(holders(), ['H']);
+  sim.kill('H', 'test');
+  assert.deepEqual(holders(), [], 'a dead holder no longer shows the radar');
+});
+
+test('clock interact is routed to the clock module within range only', () => {
+  const { sim, events } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  sim.startRound();
+  const c = sim.spawnEntity('clock', { x: 20, z: 20 });
+  h.x = 0; h.z = 0;
+  sim.handleMessage('H', { t: 'interact', target: c.id });
+  assert.equal(c.s, 'idle', 'out of range');
+  h.x = 19; h.z = 20;
+  sim.handleMessage('H', { t: 'interact', target: c.id });
+  assert.equal(c.s, 'spin');
+  assert.ok(byType(events, 'sfx').some((e) => e.name === 'clock'));
+});

@@ -10,6 +10,8 @@ const RABBIT_POINT_Y = 0.5;
 const VENDING_POINT_Y = 1.1;
 const VENDING_EXTRA_RANGE = 0.5;
 const BREAD_EXTRA_RANGE = 0.5;
+const CLOCK_EXTRA_RANGE = 1.0;
+const RADA_EXTRA_RANGE = 0.5;
 
 const PROMPTS = {
   cable: 'Pulsa E para estirar',
@@ -19,6 +21,8 @@ const PROMPTS = {
   rabbit: 'Pulsa E para interactuar',
   vending: 'Pulsa E para comprar fanta sin querer',
   bread: 'Pulsa E para bocata sin querer',
+  clock: 'Pulsa E para tocar el reloj',
+  rada: 'Pulsa E para coger la rada',
 };
 
 const BREAD_FULL_PROMPT = 'Vida al máximo';
@@ -31,6 +35,8 @@ const BREAD_FULL_PROMPT = 'Vida al máximo';
 //   rabbits  [{id,x,z,k,s}]       k must be 'rabbit' (when given) and s must be 'idle'
 //   vendings [{id,x,z,ry,s,c,k}]  k must be 'vending' (when given); s 'ready' is buyable,
 //                                 otherwise the prompt shows `Espera… c s` and disabled
+//   clocks   [{id,x,z,k,s}]       k must be 'clock' (when given) and s must be 'idle'
+//   radas    [{id,x,z,k,s}]       k must be 'rada' and s must be 'idle'
 //   breads   [{id,x,z,k,s}]       k must be 'bread' (when given) and s must be 'idle';
 //                                 at hp >= MAX_HP the prompt is 'Vida al máximo' and disabled
 // `hp` is the local player's health (defaults to MAX_HP).
@@ -47,6 +53,8 @@ export function findInteractTarget({
   rabbits = [],
   vendings = [],
   breads = [],
+  clocks = [],
+  radas = [],
   cfg = CFG,
   hp = cfg.MAX_HP,
 }) {
@@ -145,6 +153,24 @@ export function findInteractTarget({
       breadFull ? BREAD_FULL_PROMPT : PROMPTS.bread,
       breadFull,
     );
+  }
+
+  // Clock: aim at the middle of the case. Only idle clocks can be touched.
+  const clockMax = baseRange + CLOCK_EXTRA_RANGE;
+  for (const c of clocks) {
+    if (!c) continue;
+    if (c.k !== undefined && c.k !== 'clock') continue;
+    if (c.s !== undefined && c.s !== 'idle') continue;
+    consider(c.id, 'clock', c.x, cfg.CLOCK.CENTER_Y, c.z, clockMax);
+  }
+
+  // Rada: a floor pickup.
+  const radaMax = baseRange + RADA_EXTRA_RANGE;
+  for (const r of radas) {
+    if (!r) continue;
+    if (r.k !== undefined && r.k !== 'rada') continue;
+    if (r.s !== 'idle') continue;
+    consider(r.id, 'rada', r.x, cfg.RADA.BASE_Y, r.z, radaMax);
   }
 
   if (!best) return null;

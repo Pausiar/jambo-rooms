@@ -169,6 +169,7 @@ export function createClientGame({
     effects.setDecals([]);
     effects.setPoops([]);
     entityViews.clear();
+    hud.setRadar(null);
   }
 
   // ---- screens ----
@@ -237,6 +238,7 @@ export function createClientGame({
     screen = 'over';
     clockEndsAt = null;
     hud.setClockWarning(null);
+    hud.setRadar(null);
     clearBuff();
     hud.setPrompt(null);
     hud.setCrosshair(false);
@@ -349,7 +351,6 @@ export function createClientGame({
         break;
       case EV.CLOCK_START:
         clockEndsAt = performance.now() + ev.ms;
-        audio.play('clock');
         break;
       case EV.CLOCK_CANCEL:
         clockEndsAt = null;
@@ -361,6 +362,16 @@ export function createClientGame({
       case EV.INK_SPLAT:
         effects.addInkDecal(ev);
         effects.inkBurst(ev.x, ev.y, ev.z);
+        break;
+      case EV.CLOCK_RESULT:
+        hud.feed(
+          ev.res === 'piece'
+            ? `El reloj le ha dado una pieza a ${nameOf(ev.pid)}`
+            : `El reloj ha despertado: ${nameOf(ev.pid)} tiene que correr`,
+        );
+        break;
+      case EV.RADA_TAKEN:
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido la rada`);
         break;
       case EV.INK_HIT:
         if (ev.pid === localId) overlays.showInk(CFG.INK.OVERLAY_MS);
@@ -494,6 +505,8 @@ export function createClientGame({
         rabbits: view.ents.filter((e) => e.k === 'rabbit' && e.s === 'idle'),
         vendings: view.ents.filter((e) => e.k === 'vending'),
         breads: view.ents.filter((e) => e.k === 'bread'),
+        clocks: view.ents.filter((e) => e.k === 'clock' && e.s === 'idle'),
+        radas: view.ents.filter((e) => e.k === 'rada'),
         hp: me?.hp ?? CFG.MAX_HP,
         cfg: CFG,
       });
@@ -548,6 +561,7 @@ export function createClientGame({
         once('timer', secs, (s) => hud.setTimer(s * 1000));
       }
       if (clockEndsAt !== null) hud.setClockWarning(Math.max(0, clockEndsAt - performance.now()));
+      updateRadar(snap, view);
 
       const spectating =
         !alive && screen === 'game' && spectator.mode === 'follow' && spectator.targetId
@@ -558,6 +572,30 @@ export function createClientGame({
 
     const buffSecs = fantaEndsAt === null ? null : Math.max(1, Math.ceil((fantaEndsAt - performance.now()) / 1000));
     once('buff', buffSecs, (v) => hud.setBuff(v ? `Fanta ⚡ ${v}s` : null));
+  }
+
+  // Radar bar: visible to everybody while anyone carries the rada. Each other alive player is a dot
+  // in their colour; the bar maps bearing relative to where you look (centre = ahead, edges = behind).
+  function updateRadar(snapNow, view) {
+    const on = screen === 'game' && snapNow && Array.isArray(snapNow.rada) && snapNow.rada.length > 0 && controller;
+    if (!on) {
+      hud.setRadar(null);
+      return;
+    }
+    const st = controller.state;
+    const fx = -Math.sin(st.yaw);
+    const fz = -Math.cos(st.yaw);
+    const dots = [];
+    for (const p of namedPlayers(view.players)) {
+      if (p.id === localId || p.alive === false) continue;
+      const dx = p.x - st.x;
+      const dz = p.z - st.z;
+      const ahead = dx * fx + dz * fz;
+      const side = dx * -fz + dz * fx;
+      dots.push({ id: p.id, pos: 0.5 + Math.atan2(side, ahead) / (2 * Math.PI), color: p.color, dist: Math.hypot(dx, dz) });
+    }
+    const holders = snapNow.rada.map((id) => nameOf(id)).join(', ');
+    hud.setRadar({ dots, holders });
   }
 
   function frame(now) {

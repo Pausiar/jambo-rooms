@@ -639,6 +639,48 @@
   background: radial-gradient(ellipse 34% 7% at 50% 46%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.98) 100%);
 }
 
+/* ---------- Rada (barra con puntos de jugadores) ---------- */
+
+.jr-radar {
+  position: fixed;
+  top: 112px;
+  left: 50%;
+  width: min(46vw, 520px);
+  height: 18px;
+  transform: translateX(-50%);
+  background: rgba(8, 24, 12, 0.72);
+  border: 2px solid #35ff6a;
+  border-radius: 10px;
+  box-shadow: 0 0 10px rgba(53, 255, 106, 0.35);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.jr-radar[hidden] {
+  display: none;
+}
+
+.jr-radar-tick {
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: rgba(53, 255, 106, 0.8);
+  transform: translateX(-50%);
+}
+
+.jr-radar-dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #000;
+  transform: translate(-50%, -50%);
+  transition: left 0.12s linear;
+}
+
 /* ---------- Victoria ---------- */
 
 .jr-win {

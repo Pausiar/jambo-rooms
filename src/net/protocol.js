@@ -32,6 +32,8 @@ export const EV = Object.freeze({
   SET_POS: 'setPos',
   CLOCK_START: 'clockStart',
   CLOCK_CANCEL: 'clockCancel',
+  CLOCK_RESULT: 'clockResult',
+  RADA_TAKEN: 'radaTaken',
   CABLE_PULLED: 'cablePulled',
   INK_SPLAT: 'inkSplat',
   INK_HIT: 'inkHit',
@@ -53,6 +55,9 @@ export const EV = Object.freeze({
 });
 
 // Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
+//   rada     s: idle|taken
+//   clock    s: idle|spin|done
+//   (snapshot also carries rada: [pid,...] = players whose radar is on)
 //   (snapshot players also carry vl: 1 while a black veil is on them)
 //   foot     s: walk|leave
 //   preacher s: walk|leave

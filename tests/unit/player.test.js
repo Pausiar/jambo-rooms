@@ -401,3 +401,15 @@ test('findInteractTarget reports disabled:false for the existing kinds', () => {
   const t = findInteractTarget({ eye, forward, cables: [{ id: 'cb_d', x: 0, z: -2 }], cfg: CFG });
   assert.equal(t.disabled, false);
 });
+
+test('findInteractTarget: idle clock and rada get their prompts; a spinning clock is skipped', () => {
+  const eye = { x: 0, y: CFG.EYE_H, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const clk = { id: 'c1', k: 'clock', s: 'idle', x: 0, z: -3 };
+  const t = findInteractTarget({ eye, forward, clocks: [clk], cfg: CFG });
+  assert.ok(t && t.kind === 'clock' && t.prompt === 'Pulsa E para tocar el reloj');
+  assert.equal(findInteractTarget({ eye, forward, clocks: [{ ...clk, s: 'spin' }], cfg: CFG }), null);
+  const rd = { id: 'r1', k: 'rada', s: 'idle', x: 0, z: -2 };
+  const t2 = findInteractTarget({ eye, forward, radas: [rd], cfg: CFG });
+  assert.ok(t2 && t2.kind === 'rada' && t2.id === 'r1');
+});

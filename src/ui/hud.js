@@ -55,6 +55,7 @@ export function initHud() {
   refs.timer = el('div', { id: 'jr-timer', class: 'jr-timer', text: '00:00' });
   refs.pieces = el('div', { id: 'jr-pieces', class: 'jr-pieces', text: 'Piezas: 0/10', hidden: '' });
   refs.clock = el('div', { id: 'jr-clock', class: 'jr-clock', hidden: '' });
+  refs.radar = el('div', { id: 'jr-radar', class: 'jr-radar', hidden: '' });
   refs.flash = el('div', { id: 'jr-flash', class: 'jr-flash' });
   refs.feed = el('div', { id: 'jr-feed', class: 'jr-feed' });
   refs.spectate = el('div', { id: 'jr-spectate', class: 'jr-spectate', hidden: '' });
@@ -70,6 +71,7 @@ export function initHud() {
     refs.timer,
     refs.pieces,
     refs.clock,
+    refs.radar,
     refs.feed,
     refs.spectate,
     refs.crosshair,
@@ -156,7 +158,7 @@ export function setClockWarning(remainingMs) {
     return;
   }
   const secs = Math.max(0, remainingMs) / 1000;
-  refs.clock.textContent = `¡EL RELOJ TE HA VISTO! Aléjate ${CFG.CLOCK.KILL_RADIUS} m — ${secs.toFixed(1)}`;
+  refs.clock.textContent = `¡CORRE! Aléjate ${CFG.CLOCK.KILL_RADIUS} m del reloj — ${secs.toFixed(1)}`;
   refs.clock.hidden = false;
 }
 
@@ -205,4 +207,44 @@ export function setSpectating(name) {
 export function setCrosshair(b) {
   ensure();
   refs.crosshair.hidden = !b;
+}
+
+// Radar bar. `data` = { dots: [{id,pos 0..1,color,dist}], holders } or null to hide.
+// Dots are reused by id so they glide instead of being rebuilt every frame.
+const radarDots = new Map();
+export function setRadar(data) {
+  ensure();
+  if (!data) {
+    if (!refs.radar.hidden) {
+      refs.radar.hidden = true;
+      for (const d of radarDots.values()) d.remove();
+      radarDots.clear();
+    }
+    return;
+  }
+  if (refs.radar.hidden) {
+    refs.radar.hidden = false;
+    refs.radar.replaceChildren(el('div', { class: 'jr-radar-tick', text: '' }));
+  }
+  refs.radar.title = `Rada de ${data.holders}`;
+  const seen = new Set();
+  for (const d of data.dots) {
+    seen.add(d.id);
+    let node = radarDots.get(d.id);
+    if (!node) {
+      node = el('div', { class: 'jr-radar-dot' });
+      refs.radar.append(node);
+      radarDots.set(d.id, node);
+    }
+    node.style.left = `${(Math.min(1, Math.max(0, d.pos)) * 100).toFixed(2)}%`;
+    node.style.background = d.color;
+    const near = Math.max(0, Math.min(1, 1 - d.dist / 150));
+    node.style.transform = `translate(-50%, -50%) scale(${(0.8 + near * 0.7).toFixed(2)})`;
+  }
+  for (const [id, node] of radarDots) {
+    if (!seen.has(id)) {
+      node.remove();
+      radarDots.delete(id);
+    }
+  }
 }

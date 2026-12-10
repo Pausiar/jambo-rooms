@@ -18,6 +18,7 @@ import * as dogMod from './entities/dog.js';
 import * as footMod from './entities/nutellaFoot.js';
 import * as preacherMod from './entities/preacher.js';
 import * as valeMod from './entities/vale.js';
+import * as radaMod from './entities/rada.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
 import * as rabbitMod from './entities/rabbit.js';
@@ -48,6 +49,7 @@ export class HostSim {
       foot: footMod,
       preacher: preacherMod,
       vale: valeMod,
+      rada: radaMod,
       wallchar: wallMod,
       bond: bondMod,
       rabbit: rabbitMod,
@@ -104,6 +106,8 @@ export class HostSim {
       kill: (pid, cause) => sim.kill(pid, cause),
       applyBuff: (pid, kind, ms, mult) => sim.applyBuff(pid, kind, ms, mult),
       heal: (pid, amount, cause) => sim.heal(pid, amount, cause),
+      giveRada: (pid, ms) => sim.giveRada(pid, ms),
+      collectPiece: (pid) => sim.collectRandomPiece(pid),
       killEntity: (id, opts) => sim.killEntity(id, opts),
       getEnt: (id) => sim.ents.get(id) ?? null,
       spawnEntity: (kind, params) => sim.spawnEntity(kind, params),
@@ -182,6 +186,7 @@ export class HostSim {
       cause: null,
       buff: null, // {kind, until, mult} or null
       veilUntil: 0, // black veil on the player until this time (ms)
+      radaUntil: 0, // carrying a radar until this time (ms)
     };
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
@@ -250,6 +255,7 @@ export class HostSim {
       p.cause = null;
       p.buff = null;
       p.veilUntil = 0;
+      p.radaUntil = 0;
       spawns[p.id] = { x: s.x, z: s.z };
     }
 
@@ -349,6 +355,16 @@ export class HostSim {
         return;
       case 'bread':
         this._onBread(p, ent);
+        return;
+      case 'rada':
+        if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + this.cfg.RADA.INTERACT_SLACK + 0.5) {
+          this.modules.rada?.onInteract?.(ent, p.id, this.ctx);
+        }
+        return;
+      case 'clock':
+        if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + this.cfg.CLOCK.INTERACT_SLACK) {
+          this.modules.clock?.onInteract?.(ent, p.id, this.ctx);
+        }
         return;
       default:
         return;
@@ -505,7 +521,27 @@ export class HostSim {
     });
   }
 
+  // ---- radar ----------------------------------------------------------
+
+  giveRada(pid, ms) {
+    const p = this.players.get(String(pid));
+    if (!p || !p.alive) return;
+    p.radaUntil = this.now() + ms;
+    this.emit({ e: EV.RADA_TAKEN, pid: p.id, name: p.name, ms });
+  }
+
   // ---- pieces ----------------------------------------------------------
+
+  // Team piece for the clock: a random piece nobody has yet. Returns its idx or null.
+  collectRandomPiece(pid) {
+    const p = this.players.get(String(pid));
+    if (!p) return null;
+    const missing = [];
+    for (let i = 0; i < this.pieces.length; i++) if (!this.collected.has(i)) missing.push(i);
+    if (missing.length === 0) return null;
+    const idx = missing[Math.min(missing.length - 1, Math.floor(this.rng() * missing.length))];
+    return this._collectPiece(p, idx) ? idx : null;
+  }
 
   // Team-shared collection. Idempotent per index; emits pieceCollected once.
   _collectPiece(p, idx) {
@@ -558,6 +594,7 @@ export class HostSim {
     p.cause = cause;
     p.buff = null;
     p.veilUntil = 0;
+    p.radaUntil = 0;
     this.emit({ e: EV.DEATH, pid: p.id, cause });
   }
 
@@ -688,6 +725,7 @@ export class HostSim {
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),
       projs: this.proj.toSnap(),
+      rada: [...this.players.values()].filter((q) => q.alive && now < q.radaUntil).map((q) => q.id),
       got: [...this.collected.keys()],
     };
   }

@@ -42,6 +42,18 @@ export function buildClockModel(faceTex) {
   face.position.set(0, 1.6, 0.185);
   face.name = 'face';
   g.add(face);
+
+  // Single clock hand: pivot at the face centre, rotated about Z by entityViews while spinning.
+  const handPivot = new THREE.Group();
+  handPivot.position.set(0, 1.6, 0.2);
+  handPivot.name = 'handPivot';
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.012), brass);
+  hand.position.set(0, 0.11, 0);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), brass);
+  hub.rotation.x = Math.PI / 2;
+  handPivot.add(hand, hub);
+  g.add(handPivot);
+  g.userData.hand = handPivot;
   return g;
 }
 
@@ -636,3 +648,35 @@ export function buildBreadMesh() {
 
 // Alias kept for the name used in the W4 brief.
 export const buildBreadBar = buildBreadMesh;
+
+// ---- Rada (radar pickup) ----------------------------------------------------
+// Small handheld device: dark body, green screen and a short antenna. Shared geometry/material.
+let radaShared = null;
+function getRadaShared() {
+  if (radaShared) return radaShared;
+  radaShared = {
+    bodyGeo: flag(new THREE.BoxGeometry(0.34, 0.22, 0.1)),
+    screenGeo: flag(new THREE.PlaneGeometry(0.26, 0.13)),
+    antGeo: flag(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6)),
+    bodyMat: flag(new THREE.MeshLambertMaterial({ color: 0x2a2f2a })),
+    screenMat: flag(new THREE.MeshBasicMaterial({ color: 0x35ff6a })),
+    antMat: flag(new THREE.MeshLambertMaterial({ color: 0x9aa09a })),
+  };
+  return radaShared;
+}
+
+export function buildRadaMesh() {
+  const s = getRadaShared();
+  const g = new THREE.Group();
+  g.name = 'rada';
+  const body = new THREE.Mesh(s.bodyGeo, s.bodyMat);
+  const front = new THREE.Mesh(s.screenGeo, s.screenMat);
+  front.position.set(0, 0, 0.052);
+  const back = front.clone();
+  back.position.z = -0.052;
+  back.rotation.y = Math.PI;
+  const ant = new THREE.Mesh(s.antGeo, s.antMat);
+  ant.position.set(0.12, 0.2, 0);
+  g.add(body, front, back, ant);
+  return g;
+}

@@ -26,6 +26,7 @@ export function createDirector(ctx) {
   let rabbitAcc = 0;
   let vendAcc = 0;
   let breadAcc = 0;
+  let radaAcc = 0;
 
   function reset() {
     elapsedMs = 0;
@@ -42,6 +43,7 @@ export function createDirector(ctx) {
     rabbitAcc = 0;
     vendAcc = 0;
     breadAcc = 0;
+    radaAcc = 0;
   }
 
   const randBetween = (a, b) => a + ctx.rng() * (b - a);
@@ -240,6 +242,18 @@ export function createDirector(ctx) {
     ctx.spawnEntity('bread', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
   }
 
+  // Radar pickup: at most MAX at once, cap check before any rng draw.
+  function spawnRada() {
+    const R = cfg.RADA;
+    if (ctx.entsOfKind('rada').length >= R.MAX) return;
+    if (ctx.rng() >= R.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, R.SPAWN_MIN, R.SPAWN_MAX);
+    if (spot) ctx.spawnEntity('rada', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+  }
+
   function spawnRabbit() {
     const R = cfg.RABBIT;
     if (ctx.entsOfKind('rabbit').length >= R.MAX) return;
@@ -259,6 +273,7 @@ export function createDirector(ctx) {
     rabbitAcc += dtMs;
     vendAcc += dtMs;
     breadAcc += dtMs;
+    radaAcc += dtMs;
 
     if (clockAcc >= cfg.CLOCK.SPAWN_INTERVAL_MS) {
       clockAcc -= cfg.CLOCK.SPAWN_INTERVAL_MS;
@@ -287,6 +302,10 @@ export function createDirector(ctx) {
     if (vendAcc >= cfg.VENDING.CHECK_MS) {
       vendAcc -= cfg.VENDING.CHECK_MS;
       spawnVending();
+    }
+    if (radaAcc >= cfg.RADA.CHECK_MS) {
+      radaAcc -= cfg.RADA.CHECK_MS;
+      spawnRada();
     }
     if (breadAcc >= cfg.BREAD.CHECK_MS) {
       breadAcc -= cfg.BREAD.CHECK_MS;

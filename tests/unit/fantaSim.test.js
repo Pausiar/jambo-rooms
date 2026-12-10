@@ -393,6 +393,7 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
     FOOT: { ...CFG.FOOT, FIRST_MS: 1e12 },
     PREACHER: { ...CFG.PREACHER, FIRST_MS: 1e12 },
     VALE: { ...CFG.VALE, FIRST_MS: 1e12 },
+    RADA: { ...CFG.RADA, MAX: 0 },
     WALLCHAR: { ...CFG.WALLCHAR, MAX: 0 },
     RABBIT: { ...CFG.RABBIT, MAX: 0 },
   };

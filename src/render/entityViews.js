@@ -14,6 +14,7 @@ import {
   buildNameTag,
   buildVendingMachine,
   buildBreadMesh,
+  buildRadaMesh,
   FACE_COUNT,
 } from './models.js';
 import { getHaloTexture } from './effects.js';
@@ -145,8 +146,13 @@ export function createEntityViews(scene, tex) {
       return { kind: 'bread', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
     }
     if (e.k === 'clock') {
-      root.add(buildClockModel(loadImg(IMG.clock)));
-      return { kind: 'clock', root, mesh: null, state: null, stateT: 0, age: 0, dm: false };
+      const model = buildClockModel(loadImg(IMG.clock));
+      root.add(model);
+      return { kind: 'clock', root, model, mesh: null, state: null, stateT: 0, age: 0, dm: false, handA: 0, handV: 0 };
+    }
+    if (e.k === 'rada') {
+      root.add(buildRadaMesh());
+      return { kind: 'rada', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
     }
     if (e.k in FITTED) {
       const [maxW, maxH] = FITTED[e.k];
@@ -180,6 +186,26 @@ export function createEntityViews(scene, tex) {
     if (entry.kind === 'clock') {
       // Clock front is local +Z; ry is the sim's facing (same as dog: forward = (sin ry, cos ry)).
       root.rotation.y = e.ry ?? 0;
+      // Hand: ticks slowly when idle; spins up fast while the chime plays; rests when done.
+      const hand = entry.model.userData.hand;
+      if (hand) {
+        const target = state === 'spin' ? 14 : state === 'done' ? 0 : 0.5;
+        entry.handV += (target - entry.handV) * Math.min(1, dt * 3);
+        entry.handA -= entry.handV * dt;
+        hand.rotation.z = entry.handA;
+      }
+      return;
+    }
+
+    if (entry.kind === 'rada') {
+      // Bob and spin like the bread; shrinks away when taken.
+      const taken = state === 'taken';
+      const k = taken ? 1 - clamp01(t / BREAD_EAT_MS) : 1;
+      root.visible = k > 0;
+      root.scale.setScalar(Math.max(k, 0.0001));
+      root.position.y = CFG.RADA.BASE_Y + 0.07 * Math.sin(entry.age * 2.4 + entry.phase);
+      entry.spin += dt * 1.4;
+      root.rotation.y = entry.spin;
       return;
     }
 

@@ -87,109 +87,118 @@ function findWallBetween(world) {
 
 const world = createWorld(42);
 
-test('looking at the clock starts a countdown targeted at that player', () => {
+function clockCtx(world, { rng = () => 0.1, collect = () => 3 } = {}) {
   const ctx = makeCtx(world);
-  const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
-  const ent = clock.create('c1', { x: CLOCK_X, z: 0, ry: 0 }, ctx);
+  ctx.rng = rng;
+  ctx.collected = [];
+  ctx.collectPiece = (pid) => {
+    const idx = collect(pid);
+    if (idx !== null) ctx.collected.push({ pid, idx });
+    return idx;
+  };
+  return ctx;
+}
 
-  tick(ctx, ent, clock, DT * 1000);
-
-  const starts = ctx.events.filter((e) => e.ev.e === 'clockStart');
-  assert.equal(starts.length, 1);
-  assert.equal(starts[0].toPid, p.id);
-  assert.deepEqual(starts[0].ev, { e: 'clockStart', clockId: 'c1', ms: CFG.CLOCK.COUNTDOWN_MS });
-  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1, 'only one countdown per look');
+test('E on an idle clock starts the spin and the chime; a second E does nothing', () => {
+  const ctx = clockCtx(world);
+  addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  assert.equal(clock.onInteract(ent, 'p1', ctx), true);
+  assert.equal(ent.s, 'spin');
+  const sfx = ctx.events.filter((e) => e.ev.e === 'sfx' && e.ev.name === 'clock');
+  assert.equal(sfx.length, 1);
+  assert.equal(clock.onInteract(ent, 'p1', ctx), false);
+  assert.equal(ctx.events.filter((e) => e.ev.name === 'clock').length, 1);
 });
 
-test('staying within 30 m for 5 s kills the player', () => {
-  const ctx = makeCtx(world);
-  const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
+test('looking at the clock no longer does anything', () => {
+  const ctx = clockCtx(world);
+  addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
   const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
-  tick(ctx, ent, clock, DT * 1000);
-  const started = ctx.events.find((e) => e.ev.e === 'clockStart').at;
-
-  // Still within the kill radius (25 m from the clock, KILL_RADIUS 30) but out of the view cone.
-  p.x = CLOCK_X - 25;
-  p.yaw = LOOK_WEST;
-
-  tick(ctx, ent, clock, 4900);
-  assert.equal(ctx.kills.length, 0, 'no kill before the countdown ends');
-
-  tick(ctx, ent, clock, 200);
-  assert.equal(ctx.kills.length, 1);
-  assert.deepEqual({ pid: ctx.kills[0].pid, cause: ctx.kills[0].cause }, { pid: 'p1', cause: 'clock' });
-  assert.equal(ctx.kills[0].at - started, CFG.CLOCK.COUNTDOWN_MS);
-  assert.equal(p.alive, false);
+  tick(ctx, ent, clock, 20000);
+  assert.equal(ctx.kills.length, 0);
+  assert.equal(ctx.events.length, 0);
+  assert.equal(ent.s, 'idle');
 });
 
-test('moving more than 30 m away cancels the countdown and prevents the kill', () => {
-  const ctx = makeCtx(world);
-  const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
+test('piece outcome (roll < 50%): at the end of the spin the team gets a piece, no run', () => {
+  const ctx = clockCtx(world, { rng: () => 0.2 });
+  addPlayer(ctx, 'p1', PLAYER_X, 0);
   const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
-  tick(ctx, ent, clock, DT * 1000);
-  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1);
-
-  // 31 m from the clock: outside the kill radius.
-  p.x = CLOCK_X - 31;
-  tick(ctx, ent, clock, 300);
-
-  const cancels = ctx.events.filter((e) => e.ev.e === 'clockCancel');
-  assert.equal(cancels.length, 1);
-  assert.equal(cancels[0].toPid, 'p1');
-  assert.deepEqual(cancels[0].ev, { e: 'clockCancel', clockId: 'c1' });
-
-  tick(ctx, ent, clock, 6000);
-  assert.equal(ctx.kills.length, 0, 'no kill after cancelling');
-  assert.equal(p.alive, true);
-});
-
-test('after a cancel the same player cannot retrigger until the cooldown ends', () => {
-  const ctx = makeCtx(world);
-  const p = addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_EAST);
-  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
-  tick(ctx, ent, clock, DT * 1000);
-
-  p.x = CLOCK_X - 51;
-  tick(ctx, ent, clock, 200); // cancel
-  const cancelAt = ctx.events.find((e) => e.ev.e === 'clockCancel').at;
-
-  p.x = PLAYER_X; // back in view
-  tick(ctx, ent, clock, CFG.CLOCK.RETRIGGER_COOLDOWN_MS - 500);
-  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1, 'still on cooldown');
-
-  tick(ctx, ent, clock, 1500);
-  const starts = ctx.events.filter((e) => e.ev.e === 'clockStart');
-  assert.equal(starts.length, 2, 'retriggers after cooldown');
-  assert.ok(starts[1].at - cancelAt >= CFG.CLOCK.RETRIGGER_COOLDOWN_MS);
-});
-
-test('looking away from the clock does not trigger it', () => {
-  const ctx = makeCtx(world);
-  addPlayer(ctx, 'p1', PLAYER_X, 0, LOOK_WEST);
-  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
-
-  tick(ctx, ent, clock, 1000);
-
+  clock.onInteract(ent, 'p1', ctx);
+  tick(ctx, ent, clock, CFG.CLOCK.SPIN_MS - 500);
+  assert.equal(ctx.collected.length, 0, 'nothing before the chime ends');
+  tick(ctx, ent, clock, 700);
+  assert.equal(ctx.collected.length, 1);
+  assert.deepEqual(ctx.events.find((e) => e.ev.e === 'clockResult').ev, { e: 'clockResult', clockId: 'c1', pid: 'p1', res: 'piece' });
   assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 0);
+  tick(ctx, ent, clock, 20000);
   assert.equal(ctx.kills.length, 0);
 });
 
-test('a wall between the player and the clock blocks the trigger (LOS)', () => {
-  const wall = findWallBetween(world);
-  assert.ok(wall, 'seed 42 should have a wall with open cells on both sides');
-  const { gx, gz } = wall;
-  const z = (gz + 0.5) * CELL;
-  const playerX = (gx - 2 + 0.5) * CELL;
-  const clockX = (gx + 2 + 0.5) * CELL;
+test('run outcome (roll >= 50%): clockStart for the toucher; staying within 25 m for 15 s kills', () => {
+  const ctx = clockCtx(world, { rng: () => 0.9 });
+  addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  clock.onInteract(ent, 'p1', ctx);
+  tick(ctx, ent, clock, CFG.CLOCK.SPIN_MS + 200);
+  const starts = ctx.events.filter((e) => e.ev.e === 'clockStart');
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0].toPid, 'p1');
+  assert.equal(starts[0].ev.ms, CFG.CLOCK.RUN_MS);
+  assert.equal(CFG.CLOCK.RUN_MS, 15000);
+  assert.equal(CFG.CLOCK.KILL_RADIUS, 25);
+  assert.equal(ctx.collected.length, 0);
+  assert.equal(ctx.kills.length, 0);
+  tick(ctx, ent, clock, CFG.CLOCK.RUN_MS - 1000);
+  assert.equal(ctx.kills.length, 0, 'still alive before the 15 s end');
+  tick(ctx, ent, clock, 2000);
+  assert.equal(ctx.kills.length, 1);
+  assert.equal(ctx.kills[0].cause, 'clock');
+});
 
-  const ctx = makeCtx(world);
-  addPlayer(ctx, 'p1', playerX, z, LOOK_EAST);
-  const ent = clock.create('c1', { x: clockX, z }, ctx);
+test('run outcome: getting 25 m away in time cancels the death', () => {
+  const ctx = clockCtx(world, { rng: () => 0.9 });
+  const p = addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  clock.onInteract(ent, 'p1', ctx);
+  tick(ctx, ent, clock, CFG.CLOCK.SPIN_MS + 200);
+  tick(ctx, ent, clock, 5000);
+  p.x = CLOCK_X + CFG.CLOCK.KILL_RADIUS + 1;
+  tick(ctx, ent, clock, 200);
+  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockCancel').length, 1);
+  tick(ctx, ent, clock, 30000);
+  assert.equal(ctx.kills.length, 0);
+});
 
-  assert.equal(world.lineOfSight(playerX, CFG.EYE_H, z, clockX, CFG.CLOCK.CENTER_Y, z), false);
-  tick(ctx, ent, clock, 1000);
+test('a missing piece is required for the piece outcome: with none left it becomes a run', () => {
+  const ctx = clockCtx(world, { rng: () => 0.2, collect: () => null });
+  addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  clock.onInteract(ent, 'p1', ctx);
+  tick(ctx, ent, clock, CFG.CLOCK.SPIN_MS + 200);
+  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 1);
+});
 
-  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart').length, 0);
+test('the clock is removed a few seconds after it finishes when nobody is running', () => {
+  const ctx = clockCtx(world, { rng: () => 0.2 });
+  addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  clock.onInteract(ent, 'p1', ctx);
+  const alive = tick(ctx, ent, clock, CFG.CLOCK.SPIN_MS + CFG.CLOCK.DONE_LINGER_MS + 1000);
+  assert.equal(alive, false);
+});
+
+test('the toucher dying mid-spin stops the clock without outcome', () => {
+  const ctx = clockCtx(world, { rng: () => 0.9 });
+  const p = addPlayer(ctx, 'p1', PLAYER_X, 0);
+  const ent = clock.create('c1', { x: CLOCK_X, z: 0 }, ctx);
+  clock.onInteract(ent, 'p1', ctx);
+  tick(ctx, ent, clock, 2000);
+  p.alive = false;
+  tick(ctx, ent, clock, 2000);
+  assert.equal(ent.s, 'done');
+  assert.equal(ctx.events.filter((e) => e.ev.e === 'clockStart' || e.ev.e === 'clockResult').length, 0);
 });
 
 test('the clock despawns when no countdown runs and every player is far away', () => {

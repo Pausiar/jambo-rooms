@@ -1,8 +1,11 @@
-// CLOCK entity (plan §5). Looking at it starts a 5s countdown for that player only.
-// If the player is still within KILL_RADIUS when it ends, they die. Leaving the
-// radius before then cancels the countdown and starts a short retrigger cooldown.
+// CLOCK entity. Stationary. A player walks up and presses E: the hand spins and the clock chime
+// plays for SPIN_MS (the loud part is the end of the audio). Then, 50/50:
+//   - piece: the team gets one piece it does not have yet, or
+//   - run: the toucher gets RUN_MS to get RUN_RADIUS metres away from the clock, or dies.
+// States: 'idle' (touchable), 'spin' (hand spinning, `user` is the toucher) and 'done'.
 import { CFG } from '../../config.js';
-import { dist2D, angleBetween, forwardFromYawPitch } from '../../util/math.js';
+import { dist2D } from '../../util/math.js';
+import { r2 } from '../../net/protocol.js';
 
 export const KIND = 'clock';
 
@@ -15,55 +18,61 @@ export function create(id, params = {}) {
     z: params.z ?? 0,
     ry: params.ry ?? 0,
     s: 'idle',
-    timers: new Map(), // pid -> { endsAt }
-    cool: new Map(),   // pid -> untilMs
+    user: null,    // pid of the player who touched it
+    spinT: 0,      // ms spent spinning
+    runner: null,  // { pid, endsAt } while a run is on
+    doneT: 0,      // ms since the clock finished
   };
 }
 
 export function update(ent, dt, ctx) {
   const cfg = ctx.cfg ?? CFG;
   const C = cfg.CLOCK;
+  const ms = dt * 1000;
   const now = ctx.now();
-  const cy = C.CENTER_Y;
 
-  // Drop timers of players who died or left.
-  for (const pid of [...ent.timers.keys()]) {
-    const p = ctx.players.get(pid);
-    if (!p || !p.alive) ent.timers.delete(pid);
-  }
-
-  for (const p of ctx.alivePlayers()) {
-    const d = dist2D(p.x, p.z, ent.x, ent.z);
-    const timer = ent.timers.get(p.id);
-
-    if (!timer) {
-      const until = ent.cool.get(p.id);
-      if (until !== undefined) {
-        if (now < until) continue;
-        ent.cool.delete(p.id);
+  if (ent.s === 'spin') {
+    ent.spinT += ms;
+    const u = ctx.players.get(ent.user);
+    if (!u || !u.alive) {
+      // The toucher died or left mid-spin: the clock just stops.
+      ent.s = 'done';
+      ent.doneT = 0;
+    } else if (ent.spinT >= C.SPIN_MS) {
+      ent.s = 'done';
+      ent.doneT = 0;
+      const wantPiece = ctx.rng() < C.PIECE_CHANCE;
+      const gotPiece = wantPiece && ctx.collectPiece(u.id) !== null;
+      if (gotPiece) {
+        ctx.emit({ e: 'clockResult', clockId: ent.id, pid: u.id, res: 'piece' });
+      } else {
+        ent.runner = { pid: u.id, endsAt: now + C.RUN_MS };
+        ctx.emit({ e: 'clockResult', clockId: ent.id, pid: u.id, res: 'run' });
+        ctx.emit({ e: 'clockStart', clockId: ent.id, ms: C.RUN_MS }, u.id);
       }
-      if (d > C.VIEW_MAX_DIST) continue;
-
-      const eyeY = cfg.EYE_H;
-      const toClock = { x: ent.x - p.x, y: cy - eyeY, z: ent.z - p.z };
-      const fwd = forwardFromYawPitch(p.yaw, p.pitch);
-      const inView = angleBetween(fwd, toClock) <= (C.VIEW_HALF_ANGLE_DEG * Math.PI) / 180;
-      if (inView && ctx.world.lineOfSight(p.x, eyeY, p.z, ent.x, cy, ent.z)) {
-        ent.timers.set(p.id, { endsAt: now + C.COUNTDOWN_MS });
-        ctx.emit({ e: 'clockStart', clockId: ent.id, ms: C.COUNTDOWN_MS }, p.id);
-      }
-    } else if (d > C.KILL_RADIUS) {
-      ent.timers.delete(p.id);
-      ent.cool.set(p.id, now + C.RETRIGGER_COOLDOWN_MS);
-      ctx.emit({ e: 'clockCancel', clockId: ent.id }, p.id);
-    } else if (now >= timer.endsAt) {
-      ent.timers.delete(p.id);
-      ctx.kill(p.id, 'clock');
     }
+    return true;
   }
 
-  if (ent.timers.size > 0) return true;
-  // Despawn when no countdown is running and every alive player is far away.
+  if (ent.s === 'done') {
+    ent.doneT += ms;
+    const r = ent.runner;
+    if (r) {
+      const p = ctx.players.get(r.pid);
+      if (!p || !p.alive) {
+        ent.runner = null;
+      } else if (dist2D(p.x, p.z, ent.x, ent.z) >= C.KILL_RADIUS) {
+        ent.runner = null;
+        ctx.emit({ e: 'clockCancel', clockId: ent.id }, p.id);
+      } else if (now >= r.endsAt) {
+        ent.runner = null;
+        ctx.kill(p.id, 'clock');
+      }
+    }
+    return ent.runner !== null || ent.doneT < C.DONE_LINGER_MS;
+  }
+
+  // idle: despawn when every alive player is far away.
   for (const p of ctx.alivePlayers()) {
     if (dist2D(p.x, p.z, ent.x, ent.z) <= C.DESPAWN_DIST) return true;
   }
@@ -74,4 +83,14 @@ export function toSnap(ent) {
   return { id: ent.id, k: ent.kind, x: ent.x, y: ent.y, z: ent.z, ry: ent.ry, s: ent.s };
 }
 
-export function onInteract() {}
+// Returns true when the clock started spinning for this player.
+export function onInteract(ent, pid, ctx) {
+  if (ent.s !== 'idle') return false;
+  const p = ctx.players.get(pid);
+  if (!p || !p.alive) return false;
+  ent.s = 'spin';
+  ent.user = pid;
+  ent.spinT = 0;
+  ctx.emit({ e: 'sfx', name: 'clock', x: r2(ent.x), y: 1.3, z: r2(ent.z) }, null);
+  return true;
+}

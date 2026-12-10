@@ -15,7 +15,8 @@ Encontrad las 10 piezas (Hadoop, Flink, Hive, HBase, Pig, Chukwa, Tajo, Mahout, 
 
 ## Personajes
 
-- **Godzilla** (reloj y perseguidor): mirarlo lo activa; si no te alejas, te elimina. Con un cojín lo derribas.
+- **Reloj**: ya no mata por mirarlo. Acércate y pulsa E: la manecilla gira mientras suena el audio (8 s) y, cuando suena la parte fuerte del final, 50 % te da una pieza que aún no tengáis o 50 % te avisa de que corras: 15 s para alejarte 25 m del reloj o mueres.
+- **Godzilla** (perseguidor): con un cojín lo derribas.
 - **Pie de Nutella**: aparece cerca y, si te toca, te cubre la pantalla de nutella durante unos segundos. No hace daño.
 - **Wall WhatsApp**: en una pared; pulsa E para que aparezca un **007** que te sigue y dispara al Godzilla cercano. El 007 desaparece si mueres o si el Godzilla cae.
 - **Conejo "Se acabó el silencio"**: aparece a distancia de los jugadores. Pulsa E una vez para que se quite la mascarilla y emita ruidos durante 20 s. No hace daño.
@@ -23,6 +24,7 @@ Encontrad las 10 piezas (Hadoop, Flink, Hive, HBase, Pig, Chukwa, Tajo, Mahout, 
 ## Objetos
 
 - **Máquina expendedora** (pegada a una pared): pulsa E para comprar Fanta. Te da velocidad ×1,5 durante 10 s. Después la máquina necesita 10 s para recuperarse.
+- **Rada**: objeto en el suelo (E para coger). Mientras la lleva alguien (45 s), a TODOS les sale arriba una barra con un punto del color de cada jugador, según la dirección en la que está respecto a hacia donde miras (centro = delante, extremos = detrás).
 - **Barras de pan** (bocatas en el suelo): pulsa E para comer. Te dan +20 de vida. Si tienes la vida al máximo, no hacen nada.
 
 ## Requisitos
@@ -89,7 +91,8 @@ Lista de comprobación de la fase 2 (`/?offline=1&autostart=1&name=A&test=1`, co
 
 - [ ] Solo: el HUD muestra `Piezas: 0/10`. `debug.pieces()` lista 10 piezas. Junto a una, aparece `Pulsa E para recoger`; al pulsar E, el registro dice `A ha recogido <nombre>` y el contador sube.
 - [ ] Andar a menos de 1,5 m recoge una pieza sola. `debug.collectAll()` muestra `#jr-win` con el tiempo y los 10 nombres.
-- [ ] Reloj: el aviso dice `Aléjate 30 m`.
+- [ ] Reloj: `debug.spawn('clock')`, E: la manecilla gira 8 s y al acabar el audio sale `El reloj le ha dado una pieza` o el aviso `¡CORRE! Aléjate 25 m del reloj`.
+- [ ] Rada: `debug.spawn('rada')`, E: aparece la barra verde arriba durante 45 s.
 - [ ] Cojín: `giveItem()`, `spawn('chaser')` a 8 m y clic: explosión y `A ha derribado al Godzilla`.
 - [ ] Pie de Nutella: `spawn('foot')` y quedarse quieto: la capa marrón cubre la pantalla y se desvanece en 10 s.
 - [ ] Wall WhatsApp: `spawn('wallchar')`, `Pulsa E para interactuar`, sonido de WhatsApp y un 007 que sigue a unos 2,5 m. Un chaser en vista lo derriba en ~1 s (`El 007 de A ha derribado al Godzilla`).
