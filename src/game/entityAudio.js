@@ -10,6 +10,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 export function createEntityAudio(audio, cfg = CFG) {
   void cfg; // accepted per plan §3.6; the timing constants used here are fixed by the plan
   const chasers = new Map(); // id -> { loop: handle, roarIn: seconds }
+  const preachers = new Map(); // id -> loop handle (voice follows the walking entity)
   let ambient = null;
   let ambientWanted = false;
 
@@ -48,6 +49,27 @@ export function createEntityAudio(audio, cfg = CFG) {
         }
       }
 
+      // Preacher: the khutba loops from the entity's current position while it walks.
+      const seenP = new Set();
+      const list2 = ents instanceof Map ? ents.values() : ents || [];
+      for (const ent of list2) {
+        if (!ent || ent.k !== 'preacher' || ent.s === 'leave') continue;
+        seenP.add(ent.id);
+        let h = preachers.get(ent.id);
+        if (!h || !h.real) {
+          h = audio.play('profeta', { pos: { x: ent.x, y: 1, z: ent.z }, loop: true, refDistance: 6, maxDistance: 80 });
+          preachers.set(ent.id, h);
+        } else {
+          h.setPosition(ent.x, 1, ent.z);
+        }
+      }
+      for (const [id, h] of preachers) {
+        if (!seenP.has(id)) {
+          if (h) h.stop();
+          preachers.delete(id);
+        }
+      }
+
       // Chasers that left the list: stop their loops.
       for (const [id, e] of chasers) {
         if (!seen.has(id)) {
@@ -72,6 +94,8 @@ export function createEntityAudio(audio, cfg = CFG) {
         if (e.loop) e.loop.stop();
       }
       chasers.clear();
+      for (const h of preachers.values()) if (h) h.stop();
+      preachers.clear();
     },
   };
 }

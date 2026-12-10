@@ -586,7 +586,7 @@ test('rabbit snapshot has kind rabbit and the current state', () => {
 
 // ---- preacher --------------------------------------------------------------
 
-test('preacher recites on spawn, veils its target on touch and is then removed', () => {
+test('preacher veils its target on touch and is then removed', () => {
   const ctx = makeCtx(world);
   const p = addPlayer(ctx, 'p1', PLAYER_X, 0, 0);
   const ent = preacher.create('x1', { x: NEAR_X, z: 0, targetPid: 'p1' }, ctx);
@@ -599,8 +599,6 @@ test('preacher recites on spawn, veils its target on touch and is then removed',
   assert.equal(hits[0].toPid, 'p1');
   assert.deepEqual(hits[0].ev, { e: 'veilHit', pid: 'p1' });
 
-  const voice = ctx.events.filter((e) => e.ev.e === 'sfx' && e.ev.name === 'profeta');
-  assert.ok(voice.length >= 1, 'recites at least once');
   assert.equal(ctx.kills.length, 0, 'the preacher is never lethal');
   assert.equal(p.alive, true);
   assert.equal(ent.s, 'leave');

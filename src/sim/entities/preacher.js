@@ -1,9 +1,8 @@
-// Preacher entity. Walks toward its target player while reciting (sfx 'profeta', re-emitted
-// every VOICE_MS) and, on touch, puts a black veil on that player's screen. Never lethal.
+// Preacher entity. Walks toward its target player (the client loops the 'profeta' voice from its
+// current position, see entityAudio.js) and, on touch, puts a black veil on that player's screen. Never lethal.
 // States: 'walk' and 'leave' (after a hit, after its lifetime, or when the target is gone).
 import { CFG } from '../../config.js';
 import { dist2D } from '../../util/math.js';
-import { r2 } from '../../net/protocol.js';
 import { steerToward } from './steer.js';
 
 export const KIND = 'preacher';
@@ -23,7 +22,6 @@ export function create(id, params = {}, ctx = null) {
     s: 'walk',
     age: 0,
     leaveT: 0,
-    voiceT: Infinity, // forces the first recital on the first update
     hit: false,
     targetPid: params.targetPid ?? null,
     _path: null,
@@ -46,12 +44,6 @@ export function update(ent, dt, ctx) {
     ent.s = 'leave';
     ent.leaveT = 0;
     return true;
-  }
-
-  ent.voiceT += ms;
-  if (ent.voiceT >= P.VOICE_MS) {
-    ent.voiceT = 0;
-    ctx.emit({ e: 'sfx', name: 'profeta', x: r2(ent.x), y: 1, z: r2(ent.z) }, null);
   }
 
   steerToward(ent, target.x, target.z, dt, ctx, {
