@@ -196,6 +196,31 @@ export function showNutella(ms) {
   };
 }
 
+// ---- Velo negro: oscuridad total salvo una rendija a la altura de los ojos ----
+
+let veilEl = null;
+let veilAnim = null;
+
+export function showVeil(ms) {
+  if (!veilEl) {
+    veilEl = el('div', { id: 'jr-veil', class: 'jr-veil' });
+    getRoot().append(veilEl);
+  }
+  veilEl.style.display = 'block';
+  if (veilAnim) veilAnim.cancel();
+  const duration = Math.max(1, ms || CFG.PREACHER.OVERLAY_MS);
+  const fade = Math.min(0.1, 2000 / duration);
+  veilAnim = veilEl.animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: 1 - fade }, { opacity: 0, offset: 1 }], {
+    duration,
+    easing: 'linear',
+    fill: 'forwards',
+  });
+  veilAnim.onfinish = () => {
+    veilEl.style.display = 'none';
+    veilAnim = null;
+  };
+}
+
 // ---- Pausa / click para jugar ----
 
 function buildPause() {

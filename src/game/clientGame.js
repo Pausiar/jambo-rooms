@@ -381,6 +381,9 @@ export function createClientGame({
       case EV.NUTELLA_HIT:
         if (ev.pid === localId) overlays.showNutella(CFG.FOOT.OVERLAY_MS);
         break;
+      case EV.VEIL_HIT:
+        if (ev.pid === localId) overlays.showVeil(CFG.PREACHER.OVERLAY_MS);
+        break;
       case EV.SHOT:
         effects.tracer(ev.x, ev.y, ev.z, ev.tx, ev.ty, ev.tz);
         audio.play('shot', { pos: { x: ev.x, y: ev.y, z: ev.z } });
@@ -571,7 +574,7 @@ export function createClientGame({
       spawn(kind, x, z) {
         if (!hostSim || !controller) return null;
         const extra = {};
-        if (kind === 'foot') extra.targetPid = localId;
+        if (kind === 'foot' || kind === 'preacher') extra.targetPid = localId;
         if (kind === 'bond') extra.ownerPid = localId;
         if (kind === 'wallchar' || kind === 'vending') {
           if (x === undefined || z === undefined) {

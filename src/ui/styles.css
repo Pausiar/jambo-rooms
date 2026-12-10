@@ -628,6 +628,17 @@
   z-index: 40;
 }
 
+/* ---------- Velo negro (visión reducida a una rendija) ---------- */
+
+.jr-veil {
+  position: fixed;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  z-index: 41;
+  background: radial-gradient(ellipse 34% 7% at 50% 46%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.98) 100%);
+}
+
 /* ---------- Victoria ---------- */
 
 .jr-win {

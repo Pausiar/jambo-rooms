@@ -391,6 +391,7 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
     DOG: { ...CFG.DOG, MAX: 0 },
     CHASER: { ...CFG.CHASER, FIRST_SPAWN_MS: 1e12 },
     FOOT: { ...CFG.FOOT, FIRST_MS: 1e12 },
+    PREACHER: { ...CFG.PREACHER, FIRST_MS: 1e12 },
     WALLCHAR: { ...CFG.WALLCHAR, MAX: 0 },
     RABBIT: { ...CFG.RABBIT, MAX: 0 },
   };

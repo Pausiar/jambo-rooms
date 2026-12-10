@@ -16,6 +16,7 @@ import * as chaserMod from './entities/chaser.js';
 import * as inkMod from './entities/inkThrower.js';
 import * as dogMod from './entities/dog.js';
 import * as footMod from './entities/nutellaFoot.js';
+import * as preacherMod from './entities/preacher.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
 import * as rabbitMod from './entities/rabbit.js';
@@ -44,6 +45,7 @@ export class HostSim {
       ink: inkMod,
       dog: dogMod,
       foot: footMod,
+      preacher: preacherMod,
       wallchar: wallMod,
       bond: bondMod,
       rabbit: rabbitMod,
@@ -719,6 +721,11 @@ export class HostSim {
     const p = this.players.get(String(pid));
     if (!p) return;
     for (let idx = 0; idx < this.pieces.length; idx++) this._collectPiece(p, idx);
+  }
+
+  debugVeil(pid) {
+    const p = this.players.get(String(pid));
+    if (p) this.emit({ e: EV.VEIL_HIT, pid: p.id }, p.id);
   }
 
   debugNutella(pid) {

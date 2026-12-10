@@ -18,6 +18,8 @@ export function createDirector(ctx) {
   let nextChaserAt = 0;
   let footNextAt = 0;
   let footActive = false;
+  let preacherNextAt = 0;
+  let preacherActive = false;
   let wallAcc = 0;
   let rabbitAcc = 0;
   let vendAcc = 0;
@@ -30,6 +32,8 @@ export function createDirector(ctx) {
     nextChaserAt = cfg.CHASER.FIRST_SPAWN_MS;
     footNextAt = cfg.FOOT.FIRST_MS;
     footActive = false;
+    preacherNextAt = cfg.PREACHER.FIRST_MS;
+    preacherActive = false;
     wallAcc = 0;
     rabbitAcc = 0;
     vendAcc = 0;
@@ -117,6 +121,39 @@ export function createDirector(ctx) {
     }
   }
 
+  // The preacher follows the same one-at-a-time schedule as the foot.
+  function spawnPreacher() {
+    const P = cfg.PREACHER;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return false;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, P.SPAWN_MIN, P.SPAWN_MAX);
+    if (!spot) return false;
+    const ent = ctx.spawnEntity('preacher', {
+      x: spot.x,
+      z: spot.z,
+      ry: faceYaw(spot.x, spot.z, p.x, p.z),
+      targetPid: p.id,
+    });
+    return ent !== null;
+  }
+
+  function updatePreacher() {
+    const P = cfg.PREACHER;
+    if (ctx.entsOfKind('preacher').length > 0) {
+      preacherActive = true;
+      return;
+    }
+    if (preacherActive) {
+      preacherActive = false;
+      preacherNextAt = elapsedMs + P.INTERVAL_MS;
+    }
+    if (elapsedMs >= preacherNextAt) {
+      if (spawnPreacher()) preacherActive = true;
+      else preacherNextAt = elapsedMs + P.RETRY_MS;
+    }
+  }
+
   function spawnWallchar() {
     const W = cfg.WALLCHAR;
     const wallchars = ctx.entsOfKind('wallchar');
@@ -201,6 +238,7 @@ export function createDirector(ctx) {
       spawnChaser();
     }
     updateFoot();
+    updatePreacher();
     if (wallAcc >= cfg.WALLCHAR.CHECK_MS) {
       wallAcc -= cfg.WALLCHAR.CHECK_MS;
       spawnWallchar();
