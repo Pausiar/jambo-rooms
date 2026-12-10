@@ -19,6 +19,8 @@ import * as footMod from './entities/nutellaFoot.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
 import * as rabbitMod from './entities/rabbit.js';
+import * as vendingMod from './entities/vending.js';
+import * as breadMod from './entities/bread.js';
 
 const keyOf = (pt) => `${pt.x},${pt.z}`;
 
@@ -45,6 +47,8 @@ export class HostSim {
       wallchar: wallMod,
       bond: bondMod,
       rabbit: rabbitMod,
+      vending: vendingMod,
+      bread: breadMod,
       ...(entityModules ?? {}),
     };
 
@@ -94,6 +98,8 @@ export class HostSim {
       emit: (ev, toPid = null) => sim.emit(ev, toPid),
       damage: (pid, amount, cause) => sim.damage(pid, amount, cause),
       kill: (pid, cause) => sim.kill(pid, cause),
+      applyBuff: (pid, kind, ms, mult) => sim.applyBuff(pid, kind, ms, mult),
+      heal: (pid, amount, cause) => sim.heal(pid, amount, cause),
       killEntity: (id, opts) => sim.killEntity(id, opts),
       getEnt: (id) => sim.ents.get(id) ?? null,
       spawnEntity: (kind, params) => sim.spawnEntity(kind, params),
@@ -166,6 +172,7 @@ export class HostSim {
       lastChatAt: -Infinity,
       deathAt: 0,
       cause: null,
+      buff: null, // {kind, until, mult} or null
     };
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
@@ -232,6 +239,7 @@ export class HostSim {
       p.lastInteractAt = -Infinity;
       p.deathAt = 0;
       p.cause = null;
+      p.buff = null;
       spawns[p.id] = { x: s.x, z: s.z };
     }
 
@@ -281,7 +289,7 @@ export class HostSim {
     p.pitch = clamp(msg.pitch, -this.cfg.PITCH_LIMIT, this.cfg.PITCH_LIMIT);
 
     const dtMs = now - p.lastPos.t;
-    const maxD = (this.cfg.RUN_SPEED * dtMs) / 1000 * 1.5 + 0.5;
+    const maxD = (this.cfg.RUN_SPEED * this._speedMult(p, now) * dtMs) / 1000 * 1.5 + 0.5;
     const moved = dist2D(p.x, p.z, msg.x, msg.z);
     if (moved > maxD || this.world.isSolidAt(msg.x, msg.z)) {
       // Rejected: keep the last accepted position and tell the client.
@@ -326,9 +334,63 @@ export class HostSim {
       case 'rabbit':
         this._onRabbit(p, ent);
         return;
+      case 'vending':
+        this._onVending(p, ent);
+        return;
+      case 'bread':
+        this._onBread(p, ent);
+        return;
       default:
         return;
     }
+  }
+
+  // Vending shares the dog interact cooldown; the module enforces its own cooldown.
+  _onVending(p, ent) {
+    const cfg = this.cfg;
+    const now = this.now();
+    if (dist2D(p.x, p.z, ent.x, ent.z) > cfg.INTERACT_RANGE + cfg.VENDING.INTERACT_SLACK) return;
+    if (now - p.lastInteractAt < cfg.DOG.INTERACT_COOLDOWN_MS) return;
+    p.lastInteractAt = now;
+    this.modules.vending?.onInteract?.(ent, p.id, this.ctx);
+  }
+
+  // Bread has no host-side cooldown; the module decides (hp check, one eat).
+  _onBread(p, ent) {
+    const cfg = this.cfg;
+    if (dist2D(p.x, p.z, ent.x, ent.z) > cfg.INTERACT_RANGE + cfg.BREAD.INTERACT_SLACK) return;
+    this.modules.bread?.onInteract?.(ent, p.id, this.ctx);
+  }
+
+  // ---- buffs / healing (ctx.applyBuff, ctx.heal) -----------------------
+
+  // Refreshes (does not stack) a timed speed buff. Broadcast to every peer;
+  // only the owner's client applies the multiplier to its controller.
+  applyBuff(pid, kind, ms, mult) {
+    const p = this.players.get(String(pid));
+    if (!p || !p.alive) return;
+    p.buff = { kind, until: this.now() + ms, mult };
+    this.emit({ e: EV.BUFF, pid: p.id, name: p.name, kind, ms, mult }, null);
+  }
+
+  heal(pid, amount, cause) {
+    const p = this.players.get(String(pid));
+    if (!p || !p.alive || !(amount > 0)) return;
+    const before = p.hp;
+    p.hp = Math.min(this.cfg.MAX_HP, p.hp + amount);
+    this.emit(
+      { e: EV.HEAL, pid: p.id, name: p.name, hp: p.hp, amount: p.hp - before, cause },
+      null,
+    );
+  }
+
+  _speedMult(p, now) {
+    return p.buff && now < p.buff.until + this.cfg.VENDING.BUFF_GRACE_MS ? p.buff.mult : 1;
+  }
+
+  // Debug (solo/test): the same buff a fanta gives.
+  debugBuff(pid) {
+    this.applyBuff(pid, 'fanta', this.cfg.VENDING.BUFF_MS, this.cfg.VENDING.SPEED_MULT);
   }
 
   _onPiece(p, target) {
