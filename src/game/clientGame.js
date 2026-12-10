@@ -8,6 +8,7 @@ import { createEffects } from '../render/effects.js';
 import { createChunkRenderer } from '../world/chunkRenderer.js';
 import * as tex from '../world/textures.js';
 import { createWorld } from '../world/mapgen.js';
+import { computePieces } from '../world/pieces.js';
 import { createController } from '../player/controller.js';
 import { createSpectator } from '../player/spectator.js';
 import { createInput } from '../player/input.js';
@@ -19,6 +20,7 @@ import { clamp, forwardFromYawPitch } from '../util/math.js';
 import * as hud from '../ui/hud.js';
 import * as overlays from '../ui/overlays.js';
 import * as menu from '../ui/menu.js';
+import * as chat from '../ui/chat.js';
 
 const DEFAULT_COLOR = '#c9b458';
 const UNKNOWN_NAME = '???';
@@ -85,6 +87,10 @@ export function createClientGame({
   let worldSeed = null;
   let chunks = null;
   let controller = null;
+  // Pieces are not entities: every client computes them from the seed. `gotSet` holds the
+  // collected indexes; it only grows within a round (snapshots are merged, never replaced).
+  let pieces = [];
+  let gotSet = new Set();
   let localDead = false;
   let roundStartedAt = null; // host clock (performance.now based), from roundStart.startedAt
   let clockEndsAt = null;    // local performance.now() ms when the clock countdown ends
@@ -114,10 +120,13 @@ export function createClientGame({
     worldSeed = seed;
     world = hostSim && hostSim.seed === seed ? hostSim.world : createWorld(seed, CFG);
     hook.world = world;
+    pieces = computePieces(world, CFG);
     if (chunks) chunks.setWorld(world);
     else chunks = createChunkRenderer(scene, world, chunkTex);
     controller = createController(world, CFG);
   }
+
+  const uncollectedPieces = () => pieces.filter((p) => !gotSet.has(p.idx));
 
   function resetEffects() {
     effects.clearAll();
@@ -128,7 +137,7 @@ export function createClientGame({
 
   // ---- screens ----
   function refreshPause() {
-    const want = screen === 'game' && !testMode && !input.isLocked();
+    const want = screen === 'game' && !testMode && !input.isLocked() && !chat.isChatOpen();
     overlays.showClickToPlay(want, { inviteLink });
   }
 
@@ -154,6 +163,7 @@ export function createClientGame({
       spectator.reset(spawn.x, spawn.z);
     }
     overlays.hideGameOver();
+    overlays.hideVictory();
     // The death overlay only hides on its own 4 s timer; clear it when a new round starts.
     const deathEl = document.getElementById('jr-death');
     if (deathEl) deathEl.hidden = true;
@@ -167,6 +177,7 @@ export function createClientGame({
 
   function onRoundStart(ev) {
     resetEffects();
+    gotSet = new Set();
     beginRound(ev.seed, ev.startedAt, ev.spawns?.[localId] ?? null);
   }
 
@@ -182,7 +193,8 @@ export function createClientGame({
     if (controller) spectator.reset(controller.state.x, controller.state.z);
   }
 
-  function onGameOver(ev) {
+  // Shared end-of-round cleanup for gameOver and win.
+  function endRoundScreen() {
     screen = 'over';
     clockEndsAt = null;
     hud.setClockWarning(null);
@@ -190,11 +202,59 @@ export function createClientGame({
     hud.setCrosshair(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     overlays.showClickToPlay(false);
+  }
+
+  function onGameOver(ev) {
+    endRoundScreen();
     overlays.showGameOver({
       survivalMs: ev.survivalMs,
+      got: ev.got ?? gotSet.size,
+      total: pieces.length,
       isHost,
       onRestart: () => session.sendRestart(),
     });
+  }
+
+  function onWin(ev) {
+    endRoundScreen();
+    overlays.showVictory({
+      timeMs: ev.timeMs,
+      pieces: (ev.collected ?? []).map((c) => ({
+        name: pieces[c.idx]?.name ?? UNKNOWN_NAME,
+        by: c.name ?? nameOf(c.pid),
+      })),
+      isHost,
+      onRestart: () => session.sendRestart(),
+    });
+  }
+
+  function onPieceCollected(ev) {
+    gotSet.add(ev.idx);
+    const piece = pieces[ev.idx]?.name ?? UNKNOWN_NAME;
+    hud.feed(`${ev.name ?? nameOf(ev.pid)} ha recogido ${piece}`);
+  }
+
+  // Only chasers die this way. A bond kill gets an explosion; a cushion kill only a feed line.
+  function onEntDeath(ev) {
+    if (ev.k !== 'chaser') return;
+    const by = ev.byName ?? (ev.by != null ? nameOf(ev.by) : UNKNOWN_NAME);
+    if (ev.cause === 'bond') {
+      effects.explosion(ev.x, ev.y, ev.z);
+      hud.feed(`El 007 de ${by} ha derribado al Godzilla`);
+    } else {
+      hud.feed(`${by} ha derribado al Godzilla`);
+    }
+  }
+
+  // Chat open/close: the game keeps keys and the pointer out of the way while typing.
+  function onChatOpenChange(open) {
+    input.setEnabled(!open);
+    if (open) {
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+    } else if (screen === 'game' && !testMode) {
+      input.requestLock();
+    }
+    refreshPause();
   }
 
   // ---- events ----
@@ -268,6 +328,28 @@ export function createClientGame({
         // Targeted to this player, so no pid check is needed.
         controller?.applyImpulse(ev.vx, ev.vz);
         break;
+      case EV.CHAT:
+        chat.addChatMessage(ev);
+        break;
+      case EV.ENT_DEATH:
+        onEntDeath(ev);
+        break;
+      case EV.PIECE_COLLECTED:
+        onPieceCollected(ev);
+        break;
+      case EV.WIN:
+        onWin(ev);
+        break;
+      case EV.NUTELLA_HIT:
+        if (ev.pid === localId) overlays.showNutella(CFG.FOOT.OVERLAY_MS);
+        break;
+      case EV.SHOT:
+        effects.tracer(ev.x, ev.y, ev.z, ev.tx, ev.ty, ev.tz);
+        audio.play('shot', { pos: { x: ev.x, y: ev.y, z: ev.z } });
+        break;
+      case EV.BOND_SPAWNED:
+        hud.feed(`${nameOf(ev.pid)} ha llamado al 007`);
+        break;
       default:
         break;
     }
@@ -276,7 +358,7 @@ export function createClientGame({
   // ---- input helpers ----
   function onWindowDown(e) {
     unlockAudio();
-    if (screen !== 'game' || testMode || input.isLocked()) return;
+    if (screen !== 'game' || testMode || input.isLocked() || chat.isChatOpen()) return;
     const t = e.target;
     if (t instanceof Element && t.closest('button, input, a, textarea')) return;
     input.requestLock();
@@ -293,6 +375,8 @@ export function createClientGame({
   function updateGame(dt, tSec) {
     const snap = session.getLatestSnapshot();
     const view = session.getView();
+    if (snap && Array.isArray(snap.got)) for (const idx of snap.got) gotSet.add(idx);
+    const uncollected = uncollectedPieces();
     const me = snap ? (snap.players.find((p) => p.id === localId) ?? null) : null;
     const alive = screen === 'game' && session.roundState === 'playing' && !localDead && (me ? me.alive : true);
     const canPlay = alive && (testMode || input.isLocked());
@@ -336,15 +420,29 @@ export function createClientGame({
         forward: fwd,
         cables: chunks ? chunks.getLoadedCables() : [],
         dogs: view.ents,
+        wallchars: view.ents.filter((e) => e.k === 'wallchar'),
+        pieces: uncollected,
+        rabbits: view.ents.filter((e) => e.k === 'rabbit' && e.s === 'idle'),
         cfg: CFG,
       });
       prompt = target ? target.prompt : null;
+      // Pieces use 'pc_<idx>' ids and wallchars use entity ids; the host accepts both.
       if (target && pressE) session.sendInteract(target.id);
       if (clicked && heldItem === CUSHION) throwCushion(eye, fwd);
     }
 
     // World entities and effects.
-    entityViews.sync({ players: namedPlayers(view.players), ents: view.ents, projs: view.projs, localId }, camera, dt);
+    entityViews.sync(
+      {
+        players: namedPlayers(view.players),
+        ents: view.ents,
+        projs: view.projs,
+        pieces: uncollected,
+        localId,
+      },
+      camera,
+      dt,
+    );
     chunks.update(camera.position.x, camera.position.z, dt, tSec);
     effects.update(dt, camera);
     entityAudio.sync(view.ents, null, dt);
@@ -360,6 +458,7 @@ export function createClientGame({
       once('item', heldItem, (v) => hud.setHeldItem(v));
       once('prompt', prompt, (v) => hud.setPrompt(v));
       once('cross', canPlay, (v) => hud.setCrosshair(v));
+      once('pieces', gotSet.size, (n) => hud.setPieces(n, pieces.length));
 
       const list = namedPlayers(view.players).map((p) => ({
         id: p.id,
@@ -398,6 +497,8 @@ export function createClientGame({
     if (disposed) return;
     screen = 'disc';
     overlays.showClickToPlay(false);
+    // Closing the chat re-enables input; the disconnected screen stays up.
+    chat.setChatAvailable(false);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     overlays.showDisconnected(
       isHost ? 'Se ha perdido la conexión.' : 'El anfitrión se ha desconectado',
@@ -408,9 +509,25 @@ export function createClientGame({
   // ---- debug hook (window.__jambo.debug, plan §4) ----
   function installDebug() {
     hook.debug = {
-      // Host only: spawns an entity. Without x,z it spawns 3 m in front of the player.
+      // Host only: spawns an entity. Without x,z it spawns 3 m in front of the player,
+      // except a wallchar, which goes on a wall near the player.
       spawn(kind, x, z) {
         if (!hostSim || !controller) return null;
+        const extra = {};
+        if (kind === 'foot') extra.targetPid = localId;
+        if (kind === 'bond') extra.ownerPid = localId;
+        if (kind === 'wallchar') {
+          if (x === undefined || z === undefined) {
+            const spot = world.findWallSpot(Math.random, controller.state.x, controller.state.z, 2, 10);
+            if (!spot) return null;
+            ({ x, z } = spot);
+            extra.nx = spot.nx;
+            extra.nz = spot.nz;
+          } else {
+            extra.nx = 0;
+            extra.nz = 1;
+          }
+        }
         if (x === undefined || z === undefined) {
           const eye = controller.getEye();
           const f = controller.getForward();
@@ -418,10 +535,35 @@ export function createClientGame({
           x = eye.x + (f.x / h) * 3;
           z = eye.z + (f.z / h) * 3;
         }
-        const ent = hostSim.debugSpawn(kind, x, z);
+        const ent = hostSim.debugSpawn(kind, x, z, extra);
         // Clocks face the player, like the director's spawns.
         if (ent && kind === 'clock') ent.ry = Math.atan2(controller.state.x - x, controller.state.z - z);
         return ent ? ent.id : null;
+      },
+      // Host only: the local player collects every piece (the host emits win on its next step).
+      collectAll() {
+        if (hostSim) hostSim.debugCollectAll(localId);
+      },
+      // Host only: collects one piece by index, like a pickup.
+      collect(idx) {
+        const p = hostSim?.players.get(localId);
+        if (p) hostSim._collectPiece(p, idx);
+      },
+      // Host only: the nutella foot hits the local player.
+      nutella() {
+        if (hostSim) hostSim.debugNutella(localId);
+      },
+      // Pieces with their collected flag, as this client sees them.
+      pieces() {
+        return pieces.map((p) => ({
+          idx: p.idx,
+          id: p.id,
+          key: p.key,
+          name: p.name,
+          x: p.x,
+          z: p.z,
+          collected: gotSet.has(p.idx),
+        }));
       },
       giveItem(item = CUSHION) {
         if (hostSim) hostSim.debugGiveItem(localId, item);
@@ -470,7 +612,11 @@ export function createClientGame({
     input.onLockChange(() => refreshPause());
     window.addEventListener('mousedown', onWindowDown);
 
+    chat.initChat({ onSend: (text) => session.sendChat(text), onOpenChange: onChatOpenChange });
+    chat.setChatAvailable(true);
+
     addRoster(welcome?.players);
+    gotSet = new Set(welcome?.got ?? []);
 
     if (welcome?.state === 'playing') {
       // Late join: spawn alive, with the decals and poops from the welcome.

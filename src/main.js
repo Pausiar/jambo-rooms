@@ -46,6 +46,10 @@ const hook = {
     damage() {},
     teleport() {},
     lookAt() {},
+    collectAll() {},
+    collect() {},
+    nutella() {},
+    pieces: () => [],
   },
 };
 window.__jambo = hook;

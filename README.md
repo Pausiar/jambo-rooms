@@ -80,6 +80,18 @@ Lista de comprobación manual para dos equipos:
 - [ ] Iniciar partida y moverse en ambos equipos.
 - [ ] Comprobar el audio posicional con cascos.
 
+Lista de comprobación de la fase 2 (`/?offline=1&autostart=1&name=A&test=1`, con `window.__jambo.debug`):
+
+- [ ] Solo: el HUD muestra `Piezas: 0/10`. `debug.pieces()` lista 10 piezas. Junto a una, aparece `Pulsa E para recoger`; al pulsar E, el registro dice `A ha recogido <nombre>` y el contador sube.
+- [ ] Andar a menos de 1,5 m recoge una pieza sola. `debug.collectAll()` muestra `#jr-win` con el tiempo y los 10 nombres.
+- [ ] Reloj: el aviso dice `Aléjate 30 m`.
+- [ ] Cojín: `giveItem()`, `spawn('chaser')` a 8 m y clic: explosión y `A ha derribado al Godzilla`.
+- [ ] Pie de Nutella: `spawn('foot')` y quedarse quieto: la capa marrón cubre la pantalla y se desvanece en 10 s.
+- [ ] Wall WhatsApp: `spawn('wallchar')`, `Pulsa E para interactuar`, sonido de WhatsApp y un 007 que sigue a unos 2,5 m. Un chaser en vista lo derriba en ~1 s (`El 007 de A ha derribado al Godzilla`).
+- [ ] Conejo: `spawn('rabbit')`, E: suenan ruidos posicionales durante 20 s.
+- [ ] Chat: Enter abre el chat (lobby y partida), Esc cancela, Enter envía. El nombre sale en el color del jugador. `<img src=x onerror=alert(1)>` se muestra como texto.
+- [ ] Dos pestañas: las piezas que recoge uno desaparecen para el otro.
+
 ## Despliegue
 
 El despliegue en GitHub Pages lo hace `.github/workflows/pages.yml` (al hacer push a `main`), compilando con `BASE_PATH=/jambo-rooms/`. Hay que activar Pages en Settings → Pages → Source: GitHub Actions.
