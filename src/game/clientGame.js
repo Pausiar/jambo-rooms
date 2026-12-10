@@ -70,6 +70,7 @@ export function createClientGame({
   const scene = rend.scene;
   const camera = rend.camera;
   const input = createInput(canvas, { testMode });
+  let torchOn = false;
   const audio = createAudioManager();
   const entityAudio = createEntityAudio(audio, CFG);
   const entityViews = createEntityViews(scene, tex);
@@ -372,6 +373,12 @@ export function createClientGame({
         clockEndsAt = null;
         hud.setClockWarning(null);
         break;
+      case 'points':
+        hud.feed(`+${ev.n} puntos (${ev.total})`);
+        break;
+      case 'noPoints':
+        hud.feed(`Necesitas ${ev.cost} puntos para la fanta (tienes ${ev.have})`);
+        break;
       case EV.CABLE_PULLED:
         chunks?.animateCable(ev.cableId);
         break;
@@ -385,6 +392,9 @@ export function createClientGame({
             ? `El reloj le ha dado una pieza a ${nameOf(ev.pid)}`
             : `El reloj ha despertado: ${nameOf(ev.pid)} tiene que correr`,
         );
+        break;
+      case 'torchTaken':
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido una linterna`);
         break;
       case EV.MONSTER_TAKEN:
         hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido un Monster Mango Loco`);
@@ -487,6 +497,12 @@ export function createClientGame({
     const hiddenMe = alive && me?.hd === 1;
     const others = view.players.filter((p) => p.id !== localId);
 
+    // Flashlight: F toggles it while the player owns one.
+    const hasTorch = alive && (me?.tl ?? 0) >= 1;
+    if (!hasTorch) torchOn = false;
+    else if (canPlay && input.consumePressed('KeyF')) torchOn = !torchOn;
+    rend.torch.intensity = hasTorch && torchOn && !hiddenMe ? 18 : 0;
+
     if (alive) {
       if (canPlay && !hiddenMe) {
         controller.update(dt, input);
@@ -496,6 +512,7 @@ export function createClientGame({
           yaw: controller.state.yaw,
           pitch: controller.state.pitch,
           run: controller.isRunning(),
+          tl: torchOn ? 1 : 0,
         });
       } else {
         input.consumeMouseDelta();
@@ -541,9 +558,11 @@ export function createClientGame({
         clocks: view.ents.filter((e) => e.k === 'clock' && e.s === 'idle'),
         radas: view.ents.filter((e) => e.k === 'rada'),
         monsters: view.ents.filter((e) => e.k === 'monster'),
+        torches: view.ents.filter((e) => e.k === 'torch'),
         lockers: view.ents.filter((e) => e.k === 'locker'),
         corpses: namedPlayers(others).filter((q) => q.alive === false),
         hasMonster: me?.mn === 1,
+        points: me?.pt ?? 0,
         hp: me?.hp ?? CFG.MAX_HP,
         cfg: CFG,
       });
@@ -569,6 +588,7 @@ export function createClientGame({
     // Spectators (dead / between rounds) see much farther than players.
     const spectating = !alive;
     const far = spectating ? CFG.SPECTATOR_FOG_FAR : CFG.FOG_FAR;
+    rend.ambient.intensity = spectating ? CFG.SPECTATOR_AMBIENT : CFG.AMBIENT;
     if (scene.fog && scene.fog.far !== far) {
       scene.fog.far = far;
       scene.fog.near = spectating ? CFG.SPECTATOR_FOG_NEAR : CFG.FOG_NEAR;
@@ -586,6 +606,8 @@ export function createClientGame({
 
     // HUD.
     if (screen === 'game' || screen === 'over') {
+      once('points', me?.pt ?? 0, (v) => hud.setPoints(v));
+      once('torch', hasTorch ? (torchOn ? 2 : 1) : 0, (v) => hud.setTorch(v));
       once('hp', me ? me.hp : CFG.MAX_HP, (v) => hud.setHealth(v, CFG.MAX_HP));
       once('item', heldItem, (v) => hud.setHeldItem(v));
       once('monster', alive && me?.mn === 1, (v) => hud.setMonster(v));

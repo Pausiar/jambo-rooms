@@ -2,8 +2,9 @@
 import Peer from 'peerjs';
 import { createEndpoint } from './transport.js';
 
-const CONNECT_TIMEOUT_MS = 15000;
-const CONNECT_ERROR = 'No se pudo conectar';
+const CONNECT_TIMEOUT_MS = 20000;
+const CONNECT_ERROR = 'No se pudo conectar. Revisa tu conexión e inténtalo de nuevo';
+const ROOM_GONE = 'La sala no existe o el anfitrión ya la cerró';
 
 function peerOptions(cfg) {
   return { config: { iceServers: cfg.ICE_SERVERS } };
@@ -86,26 +87,29 @@ export function createPeerHost(cfg) {
   };
 }
 
-export function peerConnect(roomId, cfg) {
+function connectOnce(roomId, cfg) {
   return new Promise((resolve, reject) => {
     const peer = new Peer(peerOptions(cfg));
     let settled = false;
     let timer = null;
 
-    const fail = () => {
+    const fail = (msg = CONNECT_ERROR) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       safeDestroy(peer);
-      reject(new Error(CONNECT_ERROR));
+      reject(Object.assign(new Error(msg), { retry: msg === CONNECT_ERROR }));
     };
 
-    timer = setTimeout(fail, CONNECT_TIMEOUT_MS);
-    peer.on('error', fail);
+    timer = setTimeout(() => fail(), CONNECT_TIMEOUT_MS);
+    peer.on('error', (err) => {
+      if (err && err.type === 'peer-unavailable') fail(ROOM_GONE);
+      else fail();
+    });
 
     peer.on('open', () => {
       const dc = peer.connect(roomId, { serialization: 'json', reliable: true });
-      dc.on('error', fail);
+      dc.on('error', () => fail());
       dc.on('close', () => {
         if (!settled) fail();
       });
@@ -118,4 +122,14 @@ export function peerConnect(roomId, cfg) {
       });
     });
   });
+}
+
+// Two attempts: the first often dies on a slow signalling server or ICE gathering.
+export async function peerConnect(roomId, cfg) {
+  try {
+    return await connectOnce(roomId, cfg);
+  } catch (err) {
+    if (!err.retry) throw err;
+    return connectOnce(roomId, cfg);
+  }
 }

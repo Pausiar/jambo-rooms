@@ -127,3 +127,12 @@ test('frontier pieces: none inside the first ring, deterministic, valid cells, i
   assert.ok(total > 10, 'a decent number of copies exist beyond the ring: ' + total);
   assert.ok(piecesNear(w, 600, 600).length > 0 || piecesNear(w, -600, 400).length > 0);
 });
+
+import { lightZone } from '../../src/world/zones.js';
+test('light zones: spawn area is lit, far away has dark and flickering zones', () => {
+  assert.equal(lightZone(7, 0, 0), 'normal');
+  const kinds = new Set();
+  for (let x = -2000; x < 2000; x += 48) for (let z = -2000; z < 2000; z += 48) kinds.add(lightZone(7, x, z));
+  assert.ok(kinds.has('dark') && kinds.has('flicker') && kinds.has('normal'));
+  assert.equal(lightZone(7, 500, 500), lightZone(7, 500, 500));
+});

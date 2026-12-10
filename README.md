@@ -116,3 +116,10 @@ Lista de comprobación de la fase 3 (`/?offline=1&autostart=1&name=A&test=1`, co
 ## Despliegue
 
 El despliegue en GitHub Pages lo hace `.github/workflows/pages.yml` (al hacer push a `main`), compilando con `BASE_PATH=/jambo-rooms/`. Hay que activar Pages en Settings → Pages → Source: GitHub Actions.
+
+## Linterna, oscuridad y puntos
+
+- El mapa es más oscuro. Hay zonas con luces apagadas y zonas con luces que parpadean (nunca en la zona de aparición).
+- La **linterna** es un objeto muy común en el suelo; se enciende y apaga con **F** y los demás ven el haz.
+- Tirar de un cable da **10 puntos**; la **fanta** de la máquina expendedora cuesta **50 puntos**.
+- El **Monster Mango Loco** se bebe solo si hay un compañero muerto: uno al azar reaparece a tu lado.

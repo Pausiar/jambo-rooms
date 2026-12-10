@@ -343,7 +343,7 @@ test('findInteractTarget returns a ready vending with the buy prompt', () => {
   const vend = { id: 'vd_1', k: 'vending', s: 'ready', ry: 0, c: 0, x: 0, z: -2 };
   const t = findInteractTarget({ eye, forward, vendings: [vend], cfg: CFG });
   assert.ok(t && t.id === 'vd_1' && t.kind === 'vending');
-  assert.equal(t.prompt, 'Pulsa E para comprar fanta sin querer');
+  assert.equal(t.prompt, 'Pulsa E para comprar fanta sin querer (50 puntos)');
   assert.equal(t.disabled, false);
 });
 

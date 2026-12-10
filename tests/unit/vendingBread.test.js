@@ -36,7 +36,7 @@ function makeCtx(cfg = CFG) {
 }
 
 function addPlayer(ctx, id, x, z, { hp = CFG.MAX_HP, alive = true } = {}) {
-  const p = { id, x, z, yaw: 0, pitch: 0, alive, hp, cause: null };
+  const p = { id, x, z, yaw: 0, pitch: 0, alive, hp, cause: null, points: 100 };
   ctx.players.set(id, p);
   return p;
 }

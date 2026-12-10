@@ -88,7 +88,7 @@ export function r2(n) {
 
 export const buildHello = (name) => ({ t: MSG.HELLO, name: String(name), v: PROTOCOL_VERSION });
 
-export const buildInput = ({ seq, x, z, yaw, pitch, run }) => ({
+export const buildInput = ({ seq, x, z, yaw, pitch, run, tl }) => ({
   t: MSG.INPUT,
   seq,
   x: r2(x),
@@ -96,6 +96,7 @@ export const buildInput = ({ seq, x, z, yaw, pitch, run }) => ({
   yaw: r2(yaw),
   pitch: r2(pitch),
   run: run ? 1 : 0,
+  tl: tl ? 1 : 0,
 });
 
 export const buildInteract = (target) => ({ t: MSG.INTERACT, target: String(target) });

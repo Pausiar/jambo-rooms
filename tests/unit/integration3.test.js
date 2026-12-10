@@ -53,6 +53,7 @@ test('vending: interact buys fanta (buff, sfx, cooldown), second interact ignore
   const { sim, evs, advance, rng, p } = setup();
   const spot = sim.world.findWallSpot(rng, p.x, p.z, 2, 10);
   assert.ok(spot, 'a real wall spot exists near the player');
+  p.points = 100;
   const machine = sim.debugSpawn('vending', spot.x, spot.z, { nx: spot.nx, nz: spot.nz });
   // Stand in front of the machine, inside range.
   p.x = spot.x + spot.nx * 0.8;
@@ -116,6 +117,7 @@ test('fast inputs are accepted while buffed and rejected without a buff', () => 
   // Buy fanta (in front of a machine) and the same steps are accepted.
   const spot = sim.world.findWallSpot(mulberry32(3), p.x, p.z, 2, 10);
   assert.ok(spot);
+  p.points = 100;
   const machine = sim.debugSpawn('vending', spot.x, spot.z, { nx: spot.nx, nz: spot.nz });
   p.x = spot.x + spot.nx * 0.8;
   p.z = spot.z + spot.nz * 0.8;

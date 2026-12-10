@@ -211,12 +211,12 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
     // clients compute their positions from `seed`.
     got: [],
 
-    sendInput({ x, z, yaw, pitch, run }) {
+    sendInput({ x, z, yaw, pitch, run, tl }) {
       const now = performance.now();
       if (closed || now - lastInputAt < 1000 / cfg.INPUT_HZ) return;
       lastInputAt = now;
       inputSeq += 1;
-      send(buildInput({ seq: inputSeq, x, z, yaw, pitch, run }));
+      send(buildInput({ seq: inputSeq, x, z, yaw, pitch, run, tl }));
     },
 
     sendInteract(targetId) {
@@ -303,7 +303,7 @@ export function createClientSession(conn, { name = 'Jugador', cfg = CFG } = {}) 
       .filter((p) => lp.has(p.id))
       .map((p) => {
         const l = lp.get(p.id);
-        return { ...p, hp: l.hp, alive: l.alive, item: l.item, vl: l.vl ?? 0, mn: l.mn ?? 0, hd: l.hd ?? 0, fc: l.fc };
+        return { ...p, hp: l.hp, alive: l.alive, item: l.item, vl: l.vl ?? 0, mn: l.mn ?? 0, hd: l.hd ?? 0, fc: l.fc, pt: l.pt ?? 0, tl: l.tl ?? 0 };
       });
     return view;
   }

@@ -816,3 +816,7 @@
     width: 200px;
   }
 }
+
+.jr-points { position: absolute; left: 12px; bottom: 74px; padding: 3px 9px; background: rgba(0,0,0,.55); color: #ffd36b; font: 700 14px monospace; border-radius: 4px; }
+.jr-torch { position: absolute; left: 12px; bottom: 104px; padding: 3px 9px; background: rgba(0,0,0,.55); color: #ddd; font: 600 13px monospace; border-radius: 4px; }
+.jr-torch-on { color: #fff2a8; }

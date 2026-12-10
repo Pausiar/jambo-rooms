@@ -158,6 +158,38 @@ export function createEntityViews(scene, tex) {
       root.add(model);
       return { kind: 'locker', root, model, dm: false, age: 0, phase: hashPhase(e.id) };
     }
+    if (e.k === 'torch') {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, 0.22, 10),
+        new THREE.MeshLambertMaterial({ color: 0x2a2a2e }),
+      );
+      const head = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.04, 0.07, 10),
+        new THREE.MeshLambertMaterial({ color: 0xb8b8c0 }),
+      );
+      head.position.y = 0.145;
+      const lens = new THREE.Mesh(
+        new THREE.CircleGeometry(0.052, 10),
+        new THREE.MeshBasicMaterial({ color: 0xfff2b0, fog: false }),
+      );
+      lens.rotation.x = -Math.PI / 2;
+      lens.position.y = 0.182;
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getHaloTexture(), color: 0xfff2b0, transparent: true, opacity: 0.5,
+          depthWrite: false, blending: THREE.AdditiveBlending, fog: true,
+        }),
+      );
+      halo.scale.set(0.9, 0.9, 1);
+      halo.position.y = 0.1;
+      g.add(body, head, lens, halo);
+      g.rotation.z = Math.PI / 2; // lying on its side, floating
+      const holder = new THREE.Group();
+      holder.add(g);
+      root.add(holder);
+      return { kind: 'torch', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
+    }
     if (e.k === 'monster') {
       const can = buildMonsterCan();
       const halo = new THREE.Sprite(
@@ -229,6 +261,17 @@ export function createEntityViews(scene, tex) {
       root.rotation.y = e.ry ?? 0;
       const busy = state === 'busy';
       entry.model.position.x = busy ? 0.012 * Math.sin(entry.age * 38 + entry.phase) : 0;
+      return;
+    }
+
+    if (entry.kind === 'torch') {
+      const taken = state === 'taken';
+      const k = taken ? 1 - clamp01(t / BREAD_EAT_MS) : 1;
+      root.visible = k > 0;
+      root.scale.setScalar(Math.max(k, 0.0001));
+      root.position.y = CFG.TORCH.BASE_Y + 0.05 * Math.sin(entry.age * 2 + entry.phase);
+      entry.spin += dt * 1.4;
+      root.rotation.y = entry.spin;
       return;
     }
 
@@ -348,7 +391,21 @@ export function createEntityViews(scene, tex) {
     const tag = buildNameTag(p.name ?? '', p.color ?? '#ffffff');
     tag.position.set(0, NAME_TAG_Y, 0);
     root.add(avatar, tag);
-    return { key: playerKey(p), root, avatar, tag, dm: true, prev: null, speed: 0 };
+    // Flashlight beam (cheap additive cone; the real light is only on the local camera).
+    const coneGeo = new THREE.ConeGeometry(2.2, 9, 14, 1, true);
+    coneGeo.translate(0, -4.5, 0);
+    coneGeo.rotateX(Math.PI / 2);
+    const beam = new THREE.Mesh(
+      coneGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfff0b0, transparent: true, opacity: 0.12, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: true,
+      }),
+    );
+    beam.position.set(0, 1.35, -0.2);
+    beam.visible = false;
+    root.add(beam);
+    return { key: playerKey(p), root, avatar, tag, beam, dm: true, prev: null, speed: 0 };
   }
 
   function playerKey(p) {
@@ -491,6 +548,8 @@ export function createEntityViews(scene, tex) {
       setDowned(entry.avatar, p.alive === false);
       entry.root.rotation.y = p.alive === false ? (p.yaw ?? 0) : (p.yaw ?? 0);
       setBurka(entry.avatar, p.alive !== false && p.vl === 1);
+      entry.beam.visible = p.alive !== false && p.tl === 2;
+      entry.beam.rotation.x = p.pitch ?? 0;
       trackPlayerSpeed(entry, p.x, p.z, step);
       animateAvatar(entry.avatar, entry.speed, step, timeSec);
     }

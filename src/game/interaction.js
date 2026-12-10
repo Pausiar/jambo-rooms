@@ -25,6 +25,7 @@ const PROMPTS = {
   rada: 'Pulsa E para coger el radar',
   radap: 'Pulsa E para coger el radar de piezas',
   monster: 'Pulsa E para coger el Monster',
+  torch: 'Pulsa E para coger la linterna',
   locker: 'Pulsa E para esconderte',
 };
 
@@ -59,9 +60,11 @@ export function findInteractTarget({
   clocks = [],
   radas = [],
   monsters = [],
+  torches = [],
   lockers = [],
   corpses = [],
   hasMonster = false,
+  points = Infinity,
   cfg = CFG,
   hp = cfg.MAX_HP,
 }) {
@@ -138,8 +141,8 @@ export function findInteractTarget({
       VENDING_POINT_Y,
       v.z + Math.cos(ry) * half,
       vendingMax,
-      ready ? PROMPTS.vending : `Espera… ${v.c ?? 0} s`,
-      !ready,
+      !ready ? `Espera… ${v.c ?? 0} s` : points < cfg.POINTS.FANTA_COST ? `Necesitas ${cfg.POINTS.FANTA_COST} puntos (tienes ${points}) — tira de los cables` : `${PROMPTS.vending} (${cfg.POINTS.FANTA_COST} puntos)`,
+      !ready || points < cfg.POINTS.FANTA_COST,
     );
   }
 
@@ -198,6 +201,12 @@ export function findInteractTarget({
       free ? PROMPTS.locker : l.s === 'busy' ? 'Ocupado' : 'Se está enfriando…',
       !free,
     );
+  }
+
+  // Flashlight pickup on the floor.
+  for (const t of torches) {
+    if (!t || t.s !== 'idle') continue;
+    consider(t.id, 'torch', t.x, cfg.TORCH.BASE_Y, t.z, baseRange + 0.5);
   }
 
   // Monster pickup on the floor.

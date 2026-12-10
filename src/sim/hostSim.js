@@ -20,6 +20,7 @@ import * as preacherMod from './entities/preacher.js';
 import * as valeMod from './entities/vale.js';
 import * as radaMod from './entities/rada.js';
 import * as monsterMod from './entities/monster.js';
+import * as torchMod from './entities/torch.js';
 import * as lockerMod from './entities/locker.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
@@ -53,6 +54,7 @@ export class HostSim {
       vale: valeMod,
       rada: radaMod,
       monster: monsterMod,
+      torch: torchMod,
       locker: lockerMod,
       wallchar: wallMod,
       bond: bondMod,
@@ -210,6 +212,9 @@ export class HostSim {
       radapUntil: 0, // carrying a piece radar until this time (ms)
       hidden: null, // locker id while hidden inside a locker
       hideReadyAt: 0,
+      points: 0, // earned by pulling cables, spent on vending-machine fanta
+      torch: false, // owns a flashlight
+      torchOn: false,
       monster: false, // carrying a Monster Mango Loco (revives a fallen teammate)
       stats: { pieces: 0, revives: 0, deaths: 0, firstDeathMs: null, hides: 0 },
     };
@@ -285,6 +290,9 @@ export class HostSim {
       p.hidden = null;
       p.hideReadyAt = 0;
       p.monster = false;
+      p.points = 0;
+      p.torch = false;
+      p.torchOn = false;
       p.stats = { pieces: 0, revives: 0, deaths: 0, firstDeathMs: null, hides: 0 };
       spawns[p.id] = { x: s.x, z: s.z };
     }
@@ -330,6 +338,7 @@ export class HostSim {
 
   _onInput(p, msg) {
     if (this.state !== 'playing' || !p.alive) return;
+    p.torchOn = !!p.torch && msg.tl === 1;
     if (p.hidden) {
       // Hidden in a locker: frozen. Only the view direction updates.
       p.yaw = msg.yaw;
@@ -398,6 +407,11 @@ export class HostSim {
       case 'locker':
         if (dist2D(p.x, p.z, ent.x + ent.nx * 0.5, ent.z + ent.nz * 0.5) <= this.cfg.INTERACT_RANGE + this.cfg.LOCKER.INTERACT_SLACK) {
           this.modules.locker?.onInteract?.(ent, p.id, this.ctx);
+        }
+        return;
+      case 'torch':
+        if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + this.cfg.TORCH.INTERACT_SLACK + 0.5) {
+          this.modules.torch?.onInteract?.(ent, p.id, this.ctx);
         }
         return;
       case 'monster':
@@ -525,7 +539,9 @@ export class HostSim {
     if (now < (this._cableCool.get(id) ?? -Infinity)) return;
     this._cableCool.set(id, now + cfg.CABLE.COOLDOWN_MS);
 
+    p.points = (p.points ?? 0) + cfg.POINTS.CABLE;
     this.emit({ e: EV.CABLE_PULLED, cableId: id });
+    this.emit({ e: 'points', n: cfg.POINTS.CABLE, total: p.points }, p.id);
     p.combo = { target: id, count: 1 };
 
     const existing = this._inkByCable.get(id);
@@ -602,9 +618,26 @@ export class HostSim {
     if (!v || v.alive || v.id === p.id) return;
     const M = this.cfg.MONSTER;
     if (dist2D(p.x, p.z, v.x, v.z) > this.cfg.INTERACT_RANGE + M.REVIVE_RANGE) return;
+    this._revive(p, v, false);
+  }
+
+  // Revives v with p's Monster. beside=true puts the revived player next to p.
+  _revive(p, v, beside) {
+    const M = this.cfg.MONSTER;
     const now = this.now();
     p.monster = false;
     p.stats.revives += 1;
+    if (beside) {
+      let spot = { x: p.x, z: p.z };
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + p.yaw;
+        const x = p.x + Math.cos(a) * 1.2;
+        const z = p.z + Math.sin(a) * 1.2;
+        if (!this.world.isSolidAt(x, z)) { spot = { x, z }; break; }
+      }
+      v.x = spot.x;
+      v.z = spot.z;
+    }
     v.alive = true;
     v.hp = M.REVIVE_HP;
     v.deathAt = 0;
@@ -616,6 +649,18 @@ export class HostSim {
     v.lastPos = { x: v.x, z: v.z, t: now };
     this.emit({ e: EV.REVIVE, pid: v.id, by: p.id, name: v.name, byName: p.name, x: r2(v.x), z: r2(v.z), hp: v.hp });
     this.emit({ e: 'sfx', name: 'monster', x: r2(v.x), y: 1, z: r2(v.z) }, null);
+  }
+
+  // A player holding a Monster drinks it as soon as a teammate is dead: a random
+  // dead player reappears next to them.
+  _autoDrinkMonster() {
+    for (const p of this.players.values()) {
+      if (!p.alive || !p.monster) continue;
+      const dead = [...this.players.values()].filter((q) => !q.alive && q.id !== p.id);
+      if (dead.length === 0) continue;
+      const v = dead[Math.min(dead.length - 1, Math.floor(this.rng() * dead.length))];
+      this._revive(p, v, true);
+    }
   }
 
   // ---- radar ----------------------------------------------------------
@@ -696,6 +741,8 @@ export class HostSim {
     p.radaUntil = 0;
     p.radapUntil = 0;
     p.monster = false;
+    p.torch = false;
+    p.torchOn = false;
     p.hidden = null;
     p.stats.deaths += 1;
     if (p.stats.firstDeathMs === null) p.stats.firstDeathMs = Math.max(0, Math.round(p.deathAt - this.startedAt));
@@ -786,6 +833,7 @@ export class HostSim {
 
     this.proj.step(dt);
     this._autoPickup();
+    this._autoDrinkMonster();
 
     if (this.pieces.length > 0 && this.collected.size >= this.pieces.length) {
       this.state = 'won';
@@ -845,7 +893,9 @@ export class HostSim {
         item: p.item,
         vl: now < p.veilUntil ? 1 : 0,
         mn: p.monster ? 1 : 0,
+        tl: p.torch ? (p.torchOn ? 2 : 1) : 0,
         hd: p.hidden ? 1 : 0,
+        pt: p.points,
         fc: p.face,
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),

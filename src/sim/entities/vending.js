@@ -62,6 +62,12 @@ export function onInteract(ent, pid, ctx) {
   const p = ctx.players.get(pid);
   if (!p || !p.alive) return false;
 
+  const cost = cfgOf(ctx).POINTS?.FANTA_COST ?? 0;
+  if ((p.points ?? 0) < cost) {
+    ctx.emit({ e: 'noPoints', cost, have: p.points ?? 0 }, pid);
+    return false;
+  }
+  p.points = (p.points ?? 0) - cost;
   const V = cfgOf(ctx).VENDING;
   ent.s = 'cooldown';
   ent.coolT = V.COOLDOWN_MS;

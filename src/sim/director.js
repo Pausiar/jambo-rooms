@@ -28,6 +28,7 @@ export function createDirector(ctx) {
   let breadAcc = 0;
   let radaAcc = 0;
   let monsterAcc = 0;
+  let torchAcc = 0;
   let lockerAcc = 0;
 
   function reset() {
@@ -47,6 +48,7 @@ export function createDirector(ctx) {
     breadAcc = 0;
     radaAcc = 0;
     monsterAcc = 0;
+    torchAcc = 0;
     lockerAcc = 0;
     anchors.clear();
     travelCoolMs = 0;
@@ -86,6 +88,7 @@ export function createDirector(ctx) {
     spawnLocker();
     spawnRada();
     spawnMonster();
+    spawnTorch();
     spawnRabbit();
   }
 
@@ -297,6 +300,18 @@ export function createDirector(ctx) {
     if (spot) ctx.spawnEntity('rada', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2, v: ctx.rng() < 0.5 ? 'players' : 'pieces' });
   }
 
+  // Flashlight pickup: common. Cap check before any rng draw.
+  function spawnTorch() {
+    const T = cfg.TORCH;
+    if (nearOf('torch').length >= T.MAX) return;
+    if (ctx.rng() >= T.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, T.SPAWN_MIN, T.SPAWN_MAX);
+    if (spot) ctx.spawnEntity('torch', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+  }
+
   // Monster Mango Loco pickup. Likelier while somebody is down. Cap check before any rng draw.
   function spawnMonster() {
     const M = cfg.MONSTER;
@@ -349,6 +364,7 @@ export function createDirector(ctx) {
     breadAcc += dtMs;
     radaAcc += dtMs;
     monsterAcc += dtMs;
+    torchAcc += dtMs;
     lockerAcc += dtMs;
     travelRound(dtMs);
 
@@ -383,6 +399,10 @@ export function createDirector(ctx) {
     if (lockerAcc >= cfg.LOCKER.CHECK_MS) {
       lockerAcc -= cfg.LOCKER.CHECK_MS;
       spawnLocker();
+    }
+    if (torchAcc >= cfg.TORCH.CHECK_MS) {
+      torchAcc -= cfg.TORCH.CHECK_MS;
+      spawnTorch();
     }
     if (monsterAcc >= cfg.MONSTER.CHECK_MS) {
       monsterAcc -= cfg.MONSTER.CHECK_MS;

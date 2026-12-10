@@ -316,6 +316,7 @@ test('real vending and bread modules: interact through the host gives the buff a
   sim.startRound();
   clock.t = 1000;
 
+  h.points = 100;
   const v = sim.debugSpawn('vending', h.x + 1, h.z, { nx: 0, nz: 1 });
   sim.handleMessage('H', { t: 'interact', target: v.id });
   assert.equal(byType(events, EV.BUFF).length, 1);
@@ -395,6 +396,7 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
     VALE: { ...CFG.VALE, FIRST_MS: 1e12 },
     RADA: { ...CFG.RADA, MAX: 0 },
     MONSTER: { ...CFG.MONSTER, MAX: 0 },
+    TORCH: { ...CFG.TORCH, MAX: 0 },
     LOCKER: { ...CFG.LOCKER, MAX: 0 },
     WALLCHAR: { ...CFG.WALLCHAR, MAX: 0 },
     RABBIT: { ...CFG.RABBIT, MAX: 0 },
@@ -493,4 +495,43 @@ test('players in a room get distinct faces', () => {
   const faces = new Set();
   for (let i = 0; i < CFG.MAX_PLAYERS; i++) faces.add(sim.addPlayer('P' + i).face);
   assert.equal(faces.size, CFG.MAX_PLAYERS);
+});
+
+test('points: a cable pull gives 10, the fanta costs 50 and refuses without points', () => {
+  const clock = { t: 0 };
+  const sim = new HostSim({ seed: 42, now: () => clock.t });
+  const events = [];
+  sim.onEvent((ev, toPid) => events.push({ ...ev, to: toPid }));
+  const h = sim.addPlayer('H', 'Ana');
+  sim.startRound();
+  clock.t = 1000;
+  const v = sim.debugSpawn('vending', h.x + 1, h.z, { nx: 0, nz: 1 });
+  sim.handleMessage('H', { t: 'interact', target: v.id });
+  assert.equal(byType(events, EV.BUFF).length, 0, 'no points, no fanta');
+  assert.equal(byType(events, 'noPoints').length, 1);
+  h.points = 60;
+  clock.t = 3000;
+  sim.handleMessage('H', { t: 'interact', target: v.id });
+  assert.equal(byType(events, EV.BUFF).length, 1);
+  assert.equal(h.points, 10);
+});
+
+test('monster: the carrier drinks it when someone is dead and the dead player appears beside them', () => {
+  const clock = { t: 0 };
+  const sim = new HostSim({ seed: 42, now: () => clock.t });
+  const a = sim.addPlayer('A', 'Ana');
+  const b = sim.addPlayer('B', 'Bea');
+  const c = sim.addPlayer('C', 'Cai');
+  sim.startRound();
+  clock.t = 1000;
+  a.monster = true;
+  sim.step(0.05);
+  assert.equal(a.monster, true, 'nobody dead: keeps carrying it');
+  sim.debugDamage('B', 1000);
+  clock.t = 2000;
+  sim.step(0.05);
+  assert.equal(a.monster, false);
+  assert.equal(b.alive, true);
+  assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < 2);
+  assert.equal(c.alive, true);
 });

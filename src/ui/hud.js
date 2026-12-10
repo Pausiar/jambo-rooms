@@ -57,8 +57,10 @@ export function initHud() {
   refs.clock = el('div', { id: 'jr-clock', class: 'jr-clock', hidden: '' });
   refs.monster = el('div', { id: 'jr-monster', class: 'jr-monster', hidden: '' }, [
     el('img', { class: 'jr-monster-img', src: `${import.meta.env.BASE_URL}assets/img/monster-can.webp`, alt: '' }),
-    el('span', { text: 'Monster Mango Loco — E junto a un compañero caído' }),
+    el('span', { text: 'Monster Mango Loco — se bebe solo cuando cae un compañero' }),
   ]);
+  refs.points = el('div', { id: 'jr-points', class: 'jr-points', text: 'Puntos: 0' });
+  refs.torch = el('div', { id: 'jr-torch', class: 'jr-torch', hidden: '' });
   refs.hide = el('div', { id: 'jr-hide', class: 'jr-hide', hidden: '' });
   refs.radar = el('div', { id: 'jr-radar', class: 'jr-radar', hidden: '' });
   refs.radarP = el('div', { id: 'jr-radar-p', class: 'jr-radar jr-radar-pieces', hidden: '' });
@@ -74,6 +76,8 @@ export function initHud() {
     refs.health,
     refs.item,
     refs.monster,
+    refs.points,
+    refs.torch,
     refs.prompt,
     refs.players,
     refs.timer,
@@ -264,6 +268,18 @@ function makeRadarBar(refKey, near) {
 
 export const setRadar = makeRadarBar('radar', 150);
 export const setPieceRadar = makeRadarBar('radarP', 180);
+export function setTorch(state) {
+  ensure();
+  refs.torch.hidden = !state;
+  refs.torch.textContent = state === 2 ? '🔦 Linterna encendida — F para apagar' : '🔦 Linterna — F para encender';
+  refs.torch.classList.toggle('jr-torch-on', state === 2);
+}
+
+export function setPoints(n) {
+  ensure();
+  refs.points.textContent = `Puntos: ${n}`;
+}
+
 export function setMonster(on) {
   ensure();
   refs.monster.hidden = !on;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG } from '../config.js';
 import { buildCableModel } from '../render/models.js';
+import { lightZone } from './zones.js';
 import { makeWallpaperTexture, makeCarpetTexture, makeCeilingTexture } from './textures.js';
 
 // Client-side chunk renderer: walls (instanced boxes), floor and ceiling planes,
@@ -46,6 +47,13 @@ function flickerFactor(ph, t) {
   let f = 0.85 + 0.15 * Math.sin(t * 9.7 + ph) * Math.sin(t * 3.1 + ph * 2.0);
   if (Math.sin(t * 1.9 + ph * 5.0) > 0.985) f *= 0.25;
   return f;
+}
+
+// Hard flicker for the flickering zones: stutters between on and almost off.
+function strongFlicker(ph, t) {
+  const a = Math.sin(t * 17 + ph * 3) * Math.sin(t * 5.3 + ph);
+  const b = Math.sin(t * 2.3 + ph * 7);
+  return a > -0.15 && b > -0.55 ? 1 : 0.06;
 }
 
 export function createChunkRenderer(scene, world, tex) {
@@ -135,10 +143,12 @@ export function createChunkRenderer(scene, world, tex) {
       data.lights.forEach((src, i) => {
         tmpMatrix.makeTranslation(src.x, PANEL_Y, src.z);
         panels.setMatrixAt(i, tmpMatrix);
+        const zone = lightZone(world.seed, src.x, src.z);
         const L = {
-          x: src.x, z: src.z, flicker: !!src.flicker, broken: !!src.broken,
+          x: src.x, z: src.z, flicker: !!src.flicker || zone === 'flicker', broken: !!src.broken || zone === 'dark',
+          strong: zone === 'flicker',
           chunk: ch, idx: i, phase: hashPhase(src.x + ',' + src.z),
-          color: src.broken ? PANEL_BROKEN : PANEL_ON,
+          color: src.broken || zone === 'dark' ? PANEL_BROKEN : PANEL_ON,
         };
         panels.setColorAt(i, L.color);
         ch.lights.push(L);
@@ -270,7 +280,7 @@ export function createChunkRenderer(scene, world, tex) {
       }
       let f = 1;
       if (L.flicker && !L.broken) {
-        f = flickerFactor(L.phase, timeSec);
+        f = L.strong ? strongFlicker(L.phase, timeSec) : flickerFactor(L.phase, timeSec);
         setPanelColor(L, f);
       }
       slot.light.intensity = LIGHT_INTENSITY * f;

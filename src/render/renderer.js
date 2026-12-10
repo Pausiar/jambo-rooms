@@ -16,11 +16,18 @@ export function createRenderer(canvas, cfg) {
   scene.background = fogColor.clone();
   scene.fog = new THREE.Fog(fogColor, cfg.FOG_NEAR, cfg.FOG_FAR);
 
-  const ambient = new THREE.AmbientLight(0xfff2c0, 0.45);
+  const ambient = new THREE.AmbientLight(0xfff2c0, cfg.AMBIENT);
   scene.add(ambient);
 
   const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 80);
   camera.rotation.order = 'YXZ';
+
+  // Flashlight: a spot light riding on the camera (always present so the shader never recompiles).
+  const torch = new THREE.SpotLight(0xfff0cc, 0, cfg.TORCH.RANGE, 0.5, 0.5, 1.4);
+  torch.position.set(0.12, -0.08, 0);
+  torch.target.position.set(0, 0, -5);
+  camera.add(torch, torch.target);
+  scene.add(camera);
 
   function resize() {
     const w = Math.max(1, window.innerWidth);
@@ -49,5 +56,5 @@ export function createRenderer(canvas, cfg) {
   window.addEventListener('resize', onWindowResize);
   resize();
 
-  return { renderer, scene, camera, resize, render, dispose };
+  return { renderer, scene, camera, ambient, torch, resize, render, dispose };
 }
