@@ -61,6 +61,7 @@ export function findInteractTarget({
   radas = [],
   monsters = [],
   torches = [],
+  pickups = [],
   lockers = [],
   corpses = [],
   hasMonster = false,
@@ -201,6 +202,12 @@ export function findInteractTarget({
       free ? PROMPTS.locker : l.s === 'busy' ? 'Ocupado' : 'Se está enfriando…',
       !free,
     );
+  }
+
+  // Fuet / radioactive pickle jar pickups.
+  for (const t of pickups) {
+    if (!t || (t.s !== 'idle')) continue;
+    consider(t.id, t.k, t.x, 0.5, t.z, baseRange + 0.5, t.k === 'fuet' ? 'Pulsa E para comer el fuet' : 'Pulsa E para coger los pepinillos radiactivos');
   }
 
   // Flashlight pickup on the floor.

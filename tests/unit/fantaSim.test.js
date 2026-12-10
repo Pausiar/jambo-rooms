@@ -397,6 +397,8 @@ test('director: at the caps no rng is drawn by the vending or bread checks', () 
     RADA: { ...CFG.RADA, MAX: 0 },
     MONSTER: { ...CFG.MONSTER, MAX: 0 },
     TORCH: { ...CFG.TORCH, MAX: 0 },
+    PEPINILLOS: { ...CFG.PEPINILLOS, MAX: 0 },
+    GERARD: { ...CFG.GERARD, FIRST_MS: 1e12 },
     LOCKER: { ...CFG.LOCKER, MAX: 0 },
     WALLCHAR: { ...CFG.WALLCHAR, MAX: 0 },
     RABBIT: { ...CFG.RABBIT, MAX: 0 },

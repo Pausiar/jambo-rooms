@@ -21,6 +21,7 @@ import {
   FACE_COUNT,
 } from './models.js';
 import { getHaloTexture } from './effects.js';
+import { createMobView, MOB_VIEW_KINDS } from './mobViews.js';
 
 // Client-side views for enemies, the dog, remote players, pickups and projectiles.
 // Units: 1 unit = 1 m, y up. Snapshot entities carry {id,k,x,y,z,ry,s}.
@@ -158,6 +159,11 @@ export function createEntityViews(scene, tex) {
       root.add(model);
       return { kind: 'locker', root, model, dm: false, age: 0, phase: hashPhase(e.id) };
     }
+    if (MOB_VIEW_KINDS.includes(e.k)) {
+      const view = createMobView(e.k);
+      root.add(view.root);
+      return { kind: 'mob', mob: view, root, dm: false, age: 0, phase: hashPhase(e.id) };
+    }
     if (e.k === 'torch') {
       const g = new THREE.Group();
       const body = new THREE.Mesh(
@@ -261,6 +267,11 @@ export function createEntityViews(scene, tex) {
       root.rotation.y = e.ry ?? 0;
       const busy = state === 'busy';
       entry.model.position.x = busy ? 0.012 * Math.sin(entry.age * 38 + entry.phase) : 0;
+      return;
+    }
+
+    if (entry.kind === 'mob') {
+      entry.mob.update(e, dt, entry.age);
       return;
     }
 

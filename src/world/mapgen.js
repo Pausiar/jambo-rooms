@@ -4,6 +4,7 @@
 import { CFG } from '../config.js';
 import { hash32, rand01 } from '../util/rng.js';
 import { clamp, mod, dist2D } from '../util/math.js';
+import { createSchool, KIND } from './school.js';
 
 // Hash salts. Each purpose gets its own constant so draws never correlate.
 const S_HALL = 1;
@@ -29,6 +30,7 @@ export function createWorld(seed, cfg = CFG) {
   const SAFE = cfg.SAFE_RADIUS_CELLS;
   const CABLE_CHANCE = cfg.CABLE.CHANCE_PER_CHUNK;
   const CABLE_CHANCE2 = cfg.CABLE.CHANCE_SECOND;
+  const school = createSchool(seed, cfg);
 
   const solidCache = new Map();
   const chunkCache = new Map();
@@ -50,6 +52,8 @@ export function createWorld(seed, cfg = CFG) {
 
   function computeSolid(gx, gz) {
     if (Math.abs(gx) <= SAFE && Math.abs(gz) <= SAFE) return false;
+    const sk = school.cellKind(gx, gz);
+    if (sk >= 0) return sk !== KIND.OPEN;
     if (rand01(seed, Math.floor(gx / H), Math.floor(gz / H), S_HALL) < 0.15) {
       return mod(gx, 4) === 0 && mod(gz, 4) === 0;
     }
@@ -90,13 +94,14 @@ export function createWorld(seed, cfg = CFG) {
     const solids = [];
     const lights = [];
     const cables = [];
+    const inSchool = school.isSchoolChunk(cx, cz, CH);
 
     for (let i = 0; i < CH; i++) {
       for (let j = 0; j < CH; j++) {
         const gx = g0x + i;
         const gz = g0z + j;
         if (isSolidCell(gx, gz)) {
-          solids.push({ gx, gz });
+          solids.push({ gx, gz, k: cellKind(gx, gz) });
           continue;
         }
         if (mod(gx, 3) === 1 && mod(gz, 3) === 1) {
@@ -126,7 +131,8 @@ export function createWorld(seed, cfg = CFG) {
     if (rand01(seed, cx, cz, S_CAB) < CABLE_CHANCE) addCable(0);
     if (rand01(seed, cx, cz, S_CAB2) < CABLE_CHANCE2) addCable(1);
 
-    const data = { solids, lights, cables };
+    const props = inSchool ? school.chunkProps(cx, cz, CH) : [];
+    const data = { solids, lights, cables, props, school: inSchool };
     if (chunkCache.size >= CHUNK_CACHE_MAX) chunkCache.delete(chunkCache.keys().next().value);
     chunkCache.set(key, data);
     return data;
@@ -156,6 +162,13 @@ export function createWorld(seed, cfg = CFG) {
       }
     }
     return out;
+  }
+
+  // Cell kind for the renderer and the collision rules: KIND.OPEN/WALL/DESK/TEACHER/LOCKER.
+  function cellKind(gx, gz) {
+    const sk = school.cellKind(gx, gz);
+    if (sk >= 0) return sk;
+    return isSolidCell(gx, gz) ? KIND.WALL : KIND.OPEN;
   }
 
   // ---- collision -------------------------------------------------------
@@ -394,9 +407,14 @@ export function createWorld(seed, cfg = CFG) {
 
   return {
     seed,
+    KIND,
     findWallSpot,
     isSolidCell,
     isSolidAt,
+    cellKind,
+    isSchool: (x, z) => school.schoolZone(x, z),
+    classroomAt: (x, z) => school.classroomAt(x, z),
+    blockKindAt: (x, z) => school.blockKindAt(x, z),
     cellOf,
     cellCenter,
     collideCircle,

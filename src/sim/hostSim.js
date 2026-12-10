@@ -22,6 +22,11 @@ import * as valeMod from './entities/vale.js';
 import * as radaMod from './entities/rada.js';
 import * as monsterMod from './entities/monster.js';
 import * as torchMod from './entities/torch.js';
+import * as jaumeMod from './entities/jaume.js';
+import * as gerardMod from './entities/gerard.js';
+import * as motoMod from './entities/moto.js';
+import * as fuetMod from './entities/fuet.js';
+import * as pepinillosMod from './entities/pepinillos.js';
 import * as lockerMod from './entities/locker.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
@@ -57,6 +62,11 @@ export class HostSim {
       rada: radaMod,
       monster: monsterMod,
       torch: torchMod,
+      jaume: jaumeMod,
+      gerard: gerardMod,
+      moto: motoMod,
+      fuet: fuetMod,
+      pepinillos: pepinillosMod,
       locker: lockerMod,
       wallchar: wallMod,
       bond: bondMod,
@@ -470,6 +480,12 @@ export class HostSim {
       case 'locker':
         if (dist2D(p.x, p.z, ent.x + ent.nx * 0.5, ent.z + ent.nz * 0.5) <= this.cfg.INTERACT_RANGE + this.cfg.LOCKER.INTERACT_SLACK) {
           this.modules.locker?.onInteract?.(ent, p.id, this.ctx);
+        }
+        return;
+      case 'fuet':
+      case 'pepinillos':
+        if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + 1.5) {
+          this.modules[ent.kind]?.onInteract?.(ent, p.id, this.ctx);
         }
         return;
       case 'torch':

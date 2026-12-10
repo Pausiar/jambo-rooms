@@ -584,6 +584,7 @@ export function createClientGame({
         radas: view.ents.filter((e) => e.k === 'rada'),
         monsters: view.ents.filter((e) => e.k === 'monster'),
         torches: view.ents.filter((e) => e.k === 'torch'),
+        pickups: view.ents.filter((e) => e.k === 'fuet' || e.k === 'pepinillos'),
         lockers: view.ents.filter((e) => e.k === 'locker'),
         corpses: namedPlayers(others).filter((q) => q.alive === false),
         hasMonster: me?.mn === 1,
