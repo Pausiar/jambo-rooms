@@ -23,6 +23,12 @@ const DOOR_CELLS = 2;                                 // 2-cell gap in the north
 const CERT = { x: 1, z: 1 };                          // inside the town hall
 const APPROACH = { x0: -6, x1: 6, z0: -26, z1: -6 }; // open forecourt in front of the door
 const LEVER_DIST = 3;
+// Urban area of La Llosa (red dotted boundary of the map), local metres, hand-traced from Google Maps.
+const TOWN_PX = [[215,590],[250,440],[330,330],[345,170],[360,60],[460,0],[1030,0],[1000,200],[950,330],[930,450],[920,590]];
+const TOWN_POLY = TOWN_PX.map(([x, y]) => [(x - 560) * 0.63, (y - 290) * 0.63]);
+const SPAWN_AT = { x: -123, z: -120 };     // N-340 roundabout, north-west of the town
+const TOWN_BAND_MAX = 44;                  // inside town buildings fill the blocks
+const TOWN_DENSITY = 0.9;
 const SPAWN_MIN_DIST = 200;
 
 const SALT_BLOCK = 201, SALT_FILL = 202, SALT_TREE = 203, SALT_TSIZE = 204;
@@ -187,6 +193,7 @@ function buildLayout(CELL) {
     return mark;
   };
   const plazaIn = inAny(plazaPolys);
+  const townIn = inAny([TOWN_POLY]);
   const poolIn = inAny(poolPolys);
 
   const solid = new Uint8Array(total);
@@ -214,8 +221,10 @@ function buildLayout(CELL) {
       if (e <= 0) { roadFlag[i] = 1; kind[i] = LLOSA_KIND.ROAD; continue; }
       if (plazaIn[i] || inApproach(cx, cz)) continue;
       if (poolIn[i]) { solid[i] = 1; kind[i] = LLOSA_KIND.POOL; continue; }
-      if (e >= BAND_MIN && e <= BAND_MAX && blockSolid(gx, gz) &&
-          rand01(LLOSA_SEED, gx, gz, SALT_FILL) < FILL_DENSITY) {
+      const inTown = townIn[i] === 1;
+      if (e >= BAND_MIN && e <= (inTown ? TOWN_BAND_MAX : BAND_MAX) &&
+          (inTown || blockSolid(gx, gz)) &&
+          rand01(LLOSA_SEED, gx, gz, SALT_FILL) < (inTown ? TOWN_DENSITY : FILL_DENSITY)) {
         solid[i] = 1; kind[i] = LLOSA_KIND.BUILDING; continue;
       }
       if (e > FIELD_FAR && rand01(LLOSA_SEED, gx, gz, SALT_TREE) < TREE_DENSITY) {
@@ -288,29 +297,13 @@ function buildLayout(CELL) {
   const doorIdx = idx(0, doorGz);
   const doorOutIdx = idx(doorOutGx, doorOutGz);
 
-  // Spawn: the road cell in the south-west quadrant (x<0, z>0) farthest from the Ajuntament.
-  // The south-west roads are not connected by road to the town hall in the data, so the
-  // signposted route may cross open fields (allowed by the spec: A* over open cells).
-  // Fallback: the road cell farthest from the Ajuntament in general.
-  let spawnIdx = -1, best = -1;
-  const pickFarthest = (sw) => {
-    for (let i = 0; i < total; i++) {
-      if (!roadFlag[i] || !walkable(i)) continue;
-      const [x, z] = cellXZ(i);
-      if (sw && !(x < 0 && z > 0)) continue;
-      const d = Math.hypot(x, z);
-      if (d >= SPAWN_MIN_DIST && d > best) { best = d; spawnIdx = i; }
-    }
-  };
-  pickFarthest(true);
-  if (spawnIdx < 0) pickFarthest(false);
-  if (spawnIdx < 0) {
-    for (let i = 0; i < total; i++) {
-      if (!roadFlag[i]) continue;
-      const [x, z] = cellXZ(i);
-      const d = Math.hypot(x, z);
-      if (d > best) { best = d; spawnIdx = i; }
-    }
+  // Spawn: the road cell nearest to the N-340 roundabout (north-west entrance of the town).
+  let spawnIdx = -1, best = Infinity;
+  for (let i = 0; i < total; i++) {
+    if (!roadFlag[i] || !walkable(i)) continue;
+    const [x, z] = cellXZ(i);
+    const d = Math.hypot(x - SPAWN_AT.x, z - SPAWN_AT.z);
+    if (d < best) { best = d; spawnIdx = i; }
   }
   const [spawnX, spawnZ] = cellXZ(spawnIdx);
 

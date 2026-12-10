@@ -45,7 +45,7 @@ test('spawn is on a road, lever is about 3 m from spawn', () => {
   assert.equal(world.kindAt(info.spawn.x, info.spawn.z), LLOSA_KIND.ROAD);
   const d = Math.hypot(info.lever.x - info.spawn.x, info.lever.z - info.spawn.z);
   assert.ok(d >= 2 && d <= 4, 'lever distance ' + d);
-  assert.ok(Math.hypot(info.spawn.x, info.spawn.z) >= 200);
+  assert.ok(Math.hypot(info.spawn.x, info.spawn.z) >= 100);
 });
 
 test('spawn -> lever -> door -> certificate is walkable (BFS)', () => {
