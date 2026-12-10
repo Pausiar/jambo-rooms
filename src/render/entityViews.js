@@ -15,6 +15,9 @@ import {
   buildVendingMachine,
   buildBreadMesh,
   buildRadaMesh,
+  buildMonsterCan,
+  buildLocker,
+  setDowned,
   FACE_COUNT,
 } from './models.js';
 import { getHaloTexture } from './effects.js';
@@ -150,8 +153,32 @@ export function createEntityViews(scene, tex) {
       root.add(model);
       return { kind: 'clock', root, model, mesh: null, state: null, stateT: 0, age: 0, dm: false, handA: 0, handV: 0 };
     }
+    if (e.k === 'locker') {
+      const model = buildLocker();
+      root.add(model);
+      return { kind: 'locker', root, model, dm: false, age: 0, phase: hashPhase(e.id) };
+    }
+    if (e.k === 'monster') {
+      const can = buildMonsterCan();
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getHaloTexture(),
+          color: 0x35d7ff,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: true,
+        }),
+      );
+      halo.scale.set(1.3, 1.3, 1);
+      halo.position.y = 0.25;
+      can.add(halo);
+      root.add(can);
+      return { kind: 'monster', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
+    }
     if (e.k === 'rada') {
-      root.add(buildRadaMesh());
+      root.add(buildRadaMesh(e.v));
       return { kind: 'rada', root, dm: false, age: 0, phase: hashPhase(e.id), spin: 0 };
     }
     if (e.k in FITTED) {
@@ -194,6 +221,26 @@ export function createEntityViews(scene, tex) {
         entry.handA -= entry.handV * dt;
         hand.rotation.z = entry.handA;
       }
+      return;
+    }
+
+    if (entry.kind === 'locker') {
+      // Flat on the wall. Somebody inside makes it shiver, so others can tell it is occupied.
+      root.rotation.y = e.ry ?? 0;
+      const busy = state === 'busy';
+      entry.model.position.x = busy ? 0.012 * Math.sin(entry.age * 38 + entry.phase) : 0;
+      return;
+    }
+
+    if (entry.kind === 'monster') {
+      // The can floats and turns so the label is seen from every side; shrinks away when taken.
+      const taken = state === 'taken';
+      const k = taken ? 1 - clamp01(t / BREAD_EAT_MS) : 1;
+      root.visible = k > 0;
+      root.scale.setScalar(Math.max(k, 0.0001));
+      root.position.y = CFG.MONSTER.BASE_Y + 0.07 * Math.sin(entry.age * 2.2 + entry.phase);
+      entry.spin += dt * 1.1;
+      root.rotation.y = entry.spin;
       return;
     }
 
@@ -439,8 +486,11 @@ export function createEntityViews(scene, tex) {
       seenPlayers.add(p.id);
       entry.root.position.set(p.x, 0, p.z);
       entry.root.rotation.y = p.yaw ?? 0;
-      entry.root.visible = p.alive !== false;
-      setBurka(entry.avatar, p.vl === 1);
+      // Dead players stay on the floor (so a teammate with a Monster can find and revive them).
+      entry.root.visible = p.hd !== 1; // hidden inside a locker: not visible at all
+      setDowned(entry.avatar, p.alive === false);
+      entry.root.rotation.y = p.alive === false ? (p.yaw ?? 0) : (p.yaw ?? 0);
+      setBurka(entry.avatar, p.alive !== false && p.vl === 1);
       trackPlayerSpeed(entry, p.x, p.z, step);
       animateAvatar(entry.avatar, entry.speed, step, timeSec);
     }

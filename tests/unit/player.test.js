@@ -413,3 +413,16 @@ test('findInteractTarget: idle clock and rada get their prompts; a spinning cloc
   const t2 = findInteractTarget({ eye, forward, radas: [rd], cfg: CFG });
   assert.ok(t2 && t2.kind === 'rada' && t2.id === 'r1');
 });
+
+test('findInteractTarget: Monster pickup, and corpse prompt depends on carrying a Monster', () => {
+  const eye = { x: 0, y: CFG.EYE_H, z: 0 };
+  const forward = { x: 0, y: 0, z: -1 };
+  const mon = { id: 'm1', k: 'monster', s: 'idle', x: 0, z: -2 };
+  const t = findInteractTarget({ eye, forward, monsters: [mon], cfg: CFG });
+  assert.ok(t && t.kind === 'monster');
+  const corpse = { id: 'C', name: 'Bo', x: 0, z: -2.5 };
+  const no = findInteractTarget({ eye, forward, corpses: [corpse], cfg: CFG });
+  assert.ok(no && no.id === 'rv_C' && no.disabled === true);
+  const yes = findInteractTarget({ eye, forward, corpses: [corpse], hasMonster: true, cfg: CFG });
+  assert.ok(yes && yes.disabled === false && yes.prompt.includes('Bo'));
+});

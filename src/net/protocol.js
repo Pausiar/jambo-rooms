@@ -34,6 +34,10 @@ export const EV = Object.freeze({
   CLOCK_CANCEL: 'clockCancel',
   CLOCK_RESULT: 'clockResult',
   RADA_TAKEN: 'radaTaken',
+  MONSTER_TAKEN: 'monsterTaken',
+  REVIVE: 'revive',
+  HIDE: 'hide',
+  UNHIDE: 'unhide',
   CABLE_PULLED: 'cablePulled',
   INK_SPLAT: 'inkSplat',
   INK_HIT: 'inkHit',
@@ -55,9 +59,11 @@ export const EV = Object.freeze({
 });
 
 // Snapshot entity kinds (snap.ents[].k) beyond clock|chaser|ink|dog:
-//   rada     s: idle|taken
+//   locker   s: free|busy|cool, o = occupant pid while busy (snapshot player hd:1 = hidden inside)
+//   monster  s: idle|taken (Monster Mango Loco floor pickup; the taker carries it: snapshot player mn:1)
+//   rada     s: idle|taken, v: players|pieces (the radar item: bar of player dots / white piece dots)
 //   clock    s: idle|spin|done
-//   (snapshot also carries rada: [pid,...] = players whose radar is on)
+//   (snapshot also carries rada: [pid,...] / radap: [pid,...] = players whose player/piece radar is on)
 //   (snapshot players also carry vl: 1 while a black veil is on them)
 //   foot     s: walk|leave
 //   preacher s: walk|leave

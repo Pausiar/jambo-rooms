@@ -27,6 +27,8 @@ export function createDirector(ctx) {
   let vendAcc = 0;
   let breadAcc = 0;
   let radaAcc = 0;
+  let monsterAcc = 0;
+  let lockerAcc = 0;
 
   function reset() {
     elapsedMs = 0;
@@ -44,6 +46,8 @@ export function createDirector(ctx) {
     vendAcc = 0;
     breadAcc = 0;
     radaAcc = 0;
+    monsterAcc = 0;
+    lockerAcc = 0;
   }
 
   const randBetween = (a, b) => a + ctx.rng() * (b - a);
@@ -251,7 +255,38 @@ export function createDirector(ctx) {
     if (alive.length === 0) return;
     const p = alive[pickIndex(alive.length)];
     const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, R.SPAWN_MIN, R.SPAWN_MAX);
-    if (spot) ctx.spawnEntity('rada', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+    if (spot) ctx.spawnEntity('rada', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2, v: ctx.rng() < 0.5 ? 'players' : 'pieces' });
+  }
+
+  // Monster Mango Loco pickup. Likelier while somebody is down. Cap check before any rng draw.
+  function spawnMonster() {
+    const M = cfg.MONSTER;
+    if (ctx.entsOfKind('monster').length >= M.MAX) return;
+    const anyDead = [...ctx.players.values()].some((q) => !q.alive);
+    if (ctx.rng() >= (anyDead ? M.SPAWN_CHANCE_DEAD : M.SPAWN_CHANCE)) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const spot = ctx.world.findSpawnPoint(ctx.rng, p.x, p.z, M.SPAWN_MIN, M.SPAWN_MAX);
+    if (spot) ctx.spawnEntity('monster', { x: spot.x, z: spot.z, ry: ctx.rng() * Math.PI * 2 });
+  }
+
+  // Locker (hiding spot) on a wall. Cap and chance first, like vending.
+  function spawnLocker() {
+    const L = cfg.LOCKER;
+    const lockers = ctx.entsOfKind('locker');
+    if (lockers.length >= L.MAX) return;
+    if (ctx.rng() >= L.SPAWN_CHANCE) return;
+    const alive = ctx.alivePlayers();
+    if (alive.length === 0) return;
+    const p = alive[pickIndex(alive.length)];
+    const avoid = [
+      ...lockers.map((l) => ({ x: l.x, z: l.z, r: L.AVOID_R })),
+      ...ctx.entsOfKind('vending').map((v) => ({ x: v.x, z: v.z, r: VEND_WALLCHAR_AVOID_R })),
+      ...ctx.entsOfKind('wallchar').map((w) => ({ x: w.x, z: w.z, r: VEND_WALLCHAR_AVOID_R })),
+    ];
+    const spot = ctx.world.findWallSpot(ctx.rng, p.x, p.z, L.SPAWN_MIN, L.SPAWN_MAX, { avoid });
+    if (spot) ctx.spawnEntity('locker', { x: spot.x, z: spot.z, nx: spot.nx, nz: spot.nz });
   }
 
   function spawnRabbit() {
@@ -274,6 +309,8 @@ export function createDirector(ctx) {
     vendAcc += dtMs;
     breadAcc += dtMs;
     radaAcc += dtMs;
+    monsterAcc += dtMs;
+    lockerAcc += dtMs;
 
     if (clockAcc >= cfg.CLOCK.SPAWN_INTERVAL_MS) {
       clockAcc -= cfg.CLOCK.SPAWN_INTERVAL_MS;
@@ -302,6 +339,14 @@ export function createDirector(ctx) {
     if (vendAcc >= cfg.VENDING.CHECK_MS) {
       vendAcc -= cfg.VENDING.CHECK_MS;
       spawnVending();
+    }
+    if (lockerAcc >= cfg.LOCKER.CHECK_MS) {
+      lockerAcc -= cfg.LOCKER.CHECK_MS;
+      spawnLocker();
+    }
+    if (monsterAcc >= cfg.MONSTER.CHECK_MS) {
+      monsterAcc -= cfg.MONSTER.CHECK_MS;
+      spawnMonster();
     }
     if (radaAcc >= cfg.RADA.CHECK_MS) {
       radaAcc -= cfg.RADA.CHECK_MS;

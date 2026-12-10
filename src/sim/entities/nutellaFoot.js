@@ -41,7 +41,7 @@ export function update(ent, dt, ctx) {
 
   ent.age += ms;
   const target = ent.targetPid !== null ? ctx.players.get(ent.targetPid) : null;
-  if (!target || !target.alive || ent.age > F.LIFETIME_MS) {
+  if (!target || !target.alive || target.hidden || ent.age > F.LIFETIME_MS) {
     ent.s = 'leave';
     ent.leaveT = 0;
     return true;

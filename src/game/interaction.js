@@ -22,7 +22,10 @@ const PROMPTS = {
   vending: 'Pulsa E para comprar fanta sin querer',
   bread: 'Pulsa E para bocata sin querer',
   clock: 'Pulsa E para tocar el reloj',
-  rada: 'Pulsa E para coger la rada',
+  rada: 'Pulsa E para coger el radar',
+  radap: 'Pulsa E para coger el radar de piezas',
+  monster: 'Pulsa E para coger el Monster',
+  locker: 'Pulsa E para esconderte',
 };
 
 const BREAD_FULL_PROMPT = 'Vida al máximo';
@@ -55,6 +58,10 @@ export function findInteractTarget({
   breads = [],
   clocks = [],
   radas = [],
+  monsters = [],
+  lockers = [],
+  corpses = [],
+  hasMonster = false,
   cfg = CFG,
   hp = cfg.MAX_HP,
 }) {
@@ -170,7 +177,53 @@ export function findInteractTarget({
     if (!r) continue;
     if (r.k !== undefined && r.k !== 'rada') continue;
     if (r.s !== 'idle') continue;
-    consider(r.id, 'rada', r.x, cfg.RADA.BASE_Y, r.z, radaMax);
+    consider(r.id, 'rada', r.x, cfg.RADA.BASE_Y, r.z, radaMax, r.v === 'pieces' ? PROMPTS.radap : PROMPTS.rada);
+  }
+
+  // Lockers: aim at the door. Free ones can be entered; busy/cooling ones show why not.
+  const lockerMax = baseRange + 0.5;
+  for (const l of lockers) {
+    if (!l) continue;
+    if (l.k !== undefined && l.k !== 'locker') continue;
+    const ry = l.ry ?? 0;
+    const half = cfg.LOCKER.DEPTH + 0.1;
+    const free = l.s === 'free';
+    consider(
+      l.id,
+      'locker',
+      l.x + Math.sin(ry) * half,
+      1.1,
+      l.z + Math.cos(ry) * half,
+      lockerMax,
+      free ? PROMPTS.locker : l.s === 'busy' ? 'Ocupado' : 'Se está enfriando…',
+      !free,
+    );
+  }
+
+  // Monster pickup on the floor.
+  const monsterMax = baseRange + 0.5;
+  for (const m of monsters) {
+    if (!m) continue;
+    if (m.k !== undefined && m.k !== 'monster') continue;
+    if (m.s !== 'idle') continue;
+    consider(m.id, 'monster', m.x, cfg.MONSTER.BASE_Y, m.z, monsterMax);
+  }
+
+  // Fallen teammates: aim at the body. With a Monster in hand E revives; without one the prompt
+  // says what is missing (disabled).
+  const corpseMax = baseRange + cfg.MONSTER.REVIVE_RANGE;
+  for (const c of corpses) {
+    if (!c) continue;
+    consider(
+      'rv_' + c.id,
+      'corpse',
+      c.x,
+      0.3,
+      c.z,
+      corpseMax,
+      hasMonster ? `Pulsa E para revivir a ${c.name ?? 'tu compañero'}` : 'Necesitas un Monster para revivirlo',
+      !hasMonster,
+    );
   }
 
   if (!best) return null;

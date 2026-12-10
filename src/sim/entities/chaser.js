@@ -54,7 +54,7 @@ export function update(ent, dt, ctx) {
   // Re-pick the nearest alive target every second, or when the target is gone.
   ent.retargetT -= ms;
   let target = ent.target !== null ? ctx.players.get(ent.target) : null;
-  if (!target || !target.alive || ent.retargetT <= 0) {
+  if (!target || !target.alive || target.hidden || ent.retargetT <= 0) {
     const near = ctx.nearestAlive(ent.x, ent.z);
     const pid = near ? near.p.id : null;
     if (pid !== ent.target) {

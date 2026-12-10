@@ -660,17 +660,19 @@ function getRadaShared() {
     antGeo: flag(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6)),
     bodyMat: flag(new THREE.MeshLambertMaterial({ color: 0x2a2f2a })),
     screenMat: flag(new THREE.MeshBasicMaterial({ color: 0x35ff6a })),
+    screenMatP: flag(new THREE.MeshBasicMaterial({ color: 0xffffff })),
     antMat: flag(new THREE.MeshLambertMaterial({ color: 0x9aa09a })),
   };
   return radaShared;
 }
 
-export function buildRadaMesh() {
+export function buildRadaMesh(variant = 'players') {
   const s = getRadaShared();
+  const screenMat = variant === 'pieces' ? s.screenMatP : s.screenMat;
   const g = new THREE.Group();
   g.name = 'rada';
   const body = new THREE.Mesh(s.bodyGeo, s.bodyMat);
-  const front = new THREE.Mesh(s.screenGeo, s.screenMat);
+  const front = new THREE.Mesh(s.screenGeo, screenMat);
   front.position.set(0, 0, 0.052);
   const back = front.clone();
   back.position.z = -0.052;
@@ -678,5 +680,129 @@ export function buildRadaMesh() {
   const ant = new THREE.Mesh(s.antGeo, s.antMat);
   ant.position.set(0.12, 0.2, 0);
   g.add(body, front, back, ant);
+  return g;
+}
+
+// ---- Monster Mango Loco (can) ---------------------------------------------------------------
+// Surface of revolution whose silhouette comes from the product photo (profile: [radius fraction
+// of the can's max width, height fraction]). The photo itself is the label: UVs are projected the
+// way the photo was taken (u = 0.5 + x / width, v = y / height), so the front matches the photo and
+// the back shows it mirrored. Silver lid, rim and pull tab are separate meshes. Shared singletons.
+
+export const CAN_HEIGHT = 0.5;
+const CAN_ASPECT = 179 / 436; // photo crop: width / height
+const CAN_PROFILE = [
+  [0.62, 0.0], [0.70, 0.025], [0.83, 0.055], [0.91, 0.085], [0.925, 0.14], [0.93, 0.25], [0.94, 0.36],
+  [0.95, 0.47], [0.96, 0.6], [0.972, 0.75], [0.983, 0.80], [0.983, 0.89], [0.95, 0.917], [0.86, 0.945],
+  [0.83, 0.972], [0.80, 1.0],
+];
+
+let canShared = null;
+function getCanShared() {
+  if (canShared) return canShared;
+  const H = CAN_HEIGHT;
+  const Wm = CAN_ASPECT * H; // model width of the photo crop
+  const pts = [new THREE.Vector2(0, 0)];
+  for (const [f, y] of CAN_PROFILE) pts.push(new THREE.Vector2((f * Wm) / 2, y * H));
+  pts.push(new THREE.Vector2(0, H));
+  const bodyGeo = new THREE.LatheGeometry(pts, 56);
+  const pos = bodyGeo.attributes.position;
+  const uv = bodyGeo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, 0.5 + pos.getX(i) / Wm, pos.getY(i) / H);
+  }
+  uv.needsUpdate = true;
+  bodyGeo.computeVertexNormals();
+
+  const tex = new THREE.Texture();
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.userData.shared = true;
+  const img = new Image();
+  img.onload = () => {
+    tex.image = img;
+    tex.needsUpdate = true;
+  };
+  img.onerror = () => console.warn('monster can texture failed to load');
+  img.src = `${import.meta.env.BASE_URL}assets/img/monster-can.webp`;
+
+  const topR = 0.8 * Wm / 2;
+  canShared = {
+    bodyGeo: flag(bodyGeo),
+    lidGeo: flag(new THREE.CylinderGeometry(topR * 0.93, topR * 0.93, 0.004, 40)),
+    rimGeo: flag(new THREE.TorusGeometry(topR, 0.0045, 8, 40)),
+    tabGeo: flag(new THREE.BoxGeometry(topR * 0.55, 0.003, topR * 0.9)),
+    ringGeo: flag(new THREE.TorusGeometry(topR * 0.22, 0.0025, 6, 14)),
+    bodyMat: flag(new THREE.MeshPhongMaterial({ map: tex, shininess: 70, specular: 0x666666 })),
+    silverMat: flag(new THREE.MeshPhongMaterial({ color: 0xc9ced6, shininess: 90, specular: 0xffffff })),
+    topR,
+  };
+  return canShared;
+}
+
+export function buildMonsterCan() {
+  const s = getCanShared();
+  const g = new THREE.Group();
+  g.name = 'monster';
+  const body = new THREE.Mesh(s.bodyGeo, s.bodyMat);
+  body.name = 'canBody';
+  const lid = new THREE.Mesh(s.lidGeo, s.silverMat);
+  lid.position.y = CAN_HEIGHT - 0.002;
+  const rim = new THREE.Mesh(s.rimGeo, s.silverMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = CAN_HEIGHT;
+  const tab = new THREE.Mesh(s.tabGeo, s.silverMat);
+  tab.position.set(0, CAN_HEIGHT + 0.002, -s.topR * 0.1);
+  const ring = new THREE.Mesh(s.ringGeo, s.silverMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, CAN_HEIGHT + 0.003, s.topR * 0.25);
+  g.add(body, lid, rim, tab, ring);
+  return g;
+}
+
+// Downed player: the avatar lies on the floor (head toward -Z of its own frame).
+export function setDowned(avatar, on) {
+  const u = avatar.userData;
+  if (!!u.downed === !!on) return;
+  u.downed = !!on;
+  avatar.rotation.x = on ? -Math.PI / 2 : 0;
+  avatar.position.y = on ? 0.16 : 0;
+  avatar.position.z = on ? 0.9 : 0;
+}
+
+// ---- Locker (escondite) ---------------------------------------------------------------------
+// Grey-green metal locker, origin on the floor at the wall: back z=0, front z=DEPTH (+Z is the wall
+// normal, like the vending machine). Door with vent slots, handle and a number plate.
+let lockerShared = null;
+function getLockerShared() {
+  if (lockerShared) return lockerShared;
+  lockerShared = {
+    body: flag(new THREE.MeshLambertMaterial({ color: 0x56655a })),
+    door: flag(new THREE.MeshLambertMaterial({ color: 0x647466 })),
+    dark: flag(new THREE.MeshLambertMaterial({ color: 0x0b0e0c })),
+    metal: flag(new THREE.MeshLambertMaterial({ color: 0xb9bdb9 })),
+    plate: flag(new THREE.MeshLambertMaterial({ color: 0xd8c25a })),
+  };
+  return lockerShared;
+}
+
+export function buildLocker() {
+  const { WIDTH: W, HEIGHT: H, DEPTH: D } = CFG.LOCKER;
+  const s = getLockerShared();
+  const g = new THREE.Group();
+  g.name = 'locker';
+  const add = (w, h, d, mat, x, y, z, name) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.name = name;
+    g.add(m);
+    return m;
+  };
+  add(W, H, D, s.body, 0, H / 2, D / 2, 'body');
+  add(W - 0.08, H - 0.16, 0.03, s.door, 0, H / 2, D + 0.015, 'door');
+  for (let i = 0; i < 5; i++) add(W - 0.3, 0.025, 0.035, s.dark, 0, H - 0.3 - i * 0.07, D + 0.02, 'vent' + i);
+  add(0.04, 0.2, 0.05, s.metal, W / 2 - 0.15, H * 0.5, D + 0.05, 'handle');
+  add(0.12, 0.07, 0.035, s.plate, 0, H - 0.12, D + 0.02, 'plate');
+  add(W + 0.02, 0.06, D + 0.02, s.dark, 0, 0.03, D / 2, 'base');
   return g;
 }

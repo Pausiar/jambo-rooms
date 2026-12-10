@@ -12,7 +12,8 @@ function cfgOf(ctx) {
 }
 
 export function create(id, params = {}) {
-  return { id, kind: KIND, x: params.x ?? 0, y: 0, z: params.z ?? 0, ry: params.ry ?? 0, s: 'idle', age: 0 };
+  // v: 'players' (dots with each player's colour) or 'pieces' (white dots, one per missing piece).
+  return { id, kind: KIND, x: params.x ?? 0, y: 0, z: params.z ?? 0, ry: params.ry ?? 0, s: 'idle', age: 0, v: params.v ?? 'players' };
 }
 
 export function update(ent, dt, ctx) {
@@ -24,14 +25,14 @@ export function update(ent, dt, ctx) {
 }
 
 export function toSnap(ent) {
-  return { id: ent.id, k: KIND, x: ent.x, y: 0, z: ent.z, ry: ent.ry, s: ent.s };
+  return { id: ent.id, k: KIND, x: ent.x, y: 0, z: ent.z, ry: ent.ry, s: ent.s, v: ent.v };
 }
 
 export function onInteract(ent, pid, ctx) {
   if (ent.s !== 'idle') return false;
   const p = ctx.players.get(pid);
   if (!p || !p.alive) return false;
-  ctx.giveRada(pid, cfgOf(ctx).RADA.DURATION_MS);
+  ctx.giveRada(pid, cfgOf(ctx).RADA.DURATION_MS, ent.v);
   ent.s = 'taken';
   ctx.emit({ e: 'sfx', name: 'whatsapp', x: r2(ent.x), y: 0.8, z: r2(ent.z) }, null);
   return true;

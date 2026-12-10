@@ -19,6 +19,8 @@ import * as footMod from './entities/nutellaFoot.js';
 import * as preacherMod from './entities/preacher.js';
 import * as valeMod from './entities/vale.js';
 import * as radaMod from './entities/rada.js';
+import * as monsterMod from './entities/monster.js';
+import * as lockerMod from './entities/locker.js';
 import * as wallMod from './entities/wallChar.js';
 import * as bondMod from './entities/bond.js';
 import * as rabbitMod from './entities/rabbit.js';
@@ -50,6 +52,8 @@ export class HostSim {
       preacher: preacherMod,
       vale: valeMod,
       rada: radaMod,
+      monster: monsterMod,
+      locker: lockerMod,
       wallchar: wallMod,
       bond: bondMod,
       rabbit: rabbitMod,
@@ -95,7 +99,7 @@ export class HostSim {
       nearestAlive(x, z) {
         let best = null;
         for (const p of sim.players.values()) {
-          if (!p.alive) continue;
+          if (!p.alive || p.hidden) continue; // hidden players cannot be targeted
           const d = dist2D(x, z, p.x, p.z);
           if (!best || d < best.dist) best = { p, dist: d };
         }
@@ -106,7 +110,9 @@ export class HostSim {
       kill: (pid, cause) => sim.kill(pid, cause),
       applyBuff: (pid, kind, ms, mult) => sim.applyBuff(pid, kind, ms, mult),
       heal: (pid, amount, cause) => sim.heal(pid, amount, cause),
-      giveRada: (pid, ms) => sim.giveRada(pid, ms),
+      giveRada: (pid, ms, v) => sim.giveRada(pid, ms, v),
+      hide: (pid, lockerId, x, z) => sim.hidePlayer(pid, lockerId, x, z),
+      unhide: (pid) => sim.unhidePlayer(pid),
       collectPiece: (pid) => sim.collectRandomPiece(pid),
       killEntity: (id, opts) => sim.killEntity(id, opts),
       getEnt: (id) => sim.ents.get(id) ?? null,
@@ -186,7 +192,12 @@ export class HostSim {
       cause: null,
       buff: null, // {kind, until, mult} or null
       veilUntil: 0, // black veil on the player until this time (ms)
-      radaUntil: 0, // carrying a radar until this time (ms)
+      radaUntil: 0, // carrying a player radar until this time (ms)
+      radapUntil: 0, // carrying a piece radar until this time (ms)
+      hidden: null, // locker id while hidden inside a locker
+      hideReadyAt: 0,
+      monster: false, // carrying a Monster Mango Loco (revives a fallen teammate)
+      stats: { pieces: 0, revives: 0, deaths: 0, firstDeathMs: null, hides: 0 },
     };
     this.players.set(id, p);
     if (this.hostPid === null) this.hostPid = id;
@@ -256,6 +267,11 @@ export class HostSim {
       p.buff = null;
       p.veilUntil = 0;
       p.radaUntil = 0;
+      p.radapUntil = 0;
+      p.hidden = null;
+      p.hideReadyAt = 0;
+      p.monster = false;
+      p.stats = { pieces: 0, revives: 0, deaths: 0, firstDeathMs: null, hides: 0 };
       spawns[p.id] = { x: s.x, z: s.z };
     }
 
@@ -300,6 +316,11 @@ export class HostSim {
 
   _onInput(p, msg) {
     if (this.state !== 'playing' || !p.alive) return;
+    if (p.hidden) {
+      // Hidden in a locker: frozen. Only the view direction updates.
+      p.yaw = msg.yaw;
+      return;
+    }
     const now = this.now();
     p.yaw = msg.yaw;
     p.pitch = clamp(msg.pitch, -this.cfg.PITCH_LIMIT, this.cfg.PITCH_LIMIT);
@@ -334,6 +355,10 @@ export class HostSim {
       this._onCable(p, target);
       return;
     }
+    if (target.startsWith('rv_')) {
+      this._onRevive(p, target.slice(3));
+      return;
+    }
     if (target.startsWith('pc_')) {
       this._onPiece(p, target);
       return;
@@ -355,6 +380,16 @@ export class HostSim {
         return;
       case 'bread':
         this._onBread(p, ent);
+        return;
+      case 'locker':
+        if (dist2D(p.x, p.z, ent.x + ent.nx * 0.5, ent.z + ent.nz * 0.5) <= this.cfg.INTERACT_RANGE + this.cfg.LOCKER.INTERACT_SLACK) {
+          this.modules.locker?.onInteract?.(ent, p.id, this.ctx);
+        }
+        return;
+      case 'monster':
+        if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + this.cfg.MONSTER.INTERACT_SLACK + 0.5) {
+          this.modules.monster?.onInteract?.(ent, p.id, this.ctx);
+        }
         return;
       case 'rada':
         if (dist2D(p.x, p.z, ent.x, ent.z) <= this.cfg.INTERACT_RANGE + this.cfg.RADA.INTERACT_SLACK + 0.5) {
@@ -521,13 +556,62 @@ export class HostSim {
     });
   }
 
-  // ---- radar ----------------------------------------------------------
+  // ---- hiding (lockers) -----------------------------------------------
 
-  giveRada(pid, ms) {
+  hidePlayer(pid, lockerId, x, z) {
     const p = this.players.get(String(pid));
     if (!p || !p.alive) return;
-    p.radaUntil = this.now() + ms;
-    this.emit({ e: EV.RADA_TAKEN, pid: p.id, name: p.name, ms });
+    p.hidden = lockerId;
+    p.x = x;
+    p.z = z;
+    p.lastPos = { x, z, t: this.now() };
+    p.stats.hides += 1;
+    this.emit({ e: EV.HIDE, pid: p.id, locker: lockerId, x: r2(x), z: r2(z) });
+  }
+
+  unhidePlayer(pid) {
+    const p = this.players.get(String(pid));
+    if (!p || !p.hidden) return;
+    p.hidden = null;
+    p.hideReadyAt = this.now() + this.cfg.LOCKER.PLAYER_COOLDOWN_MS;
+    p.lastPos = { x: p.x, z: p.z, t: this.now() };
+    this.emit({ e: EV.UNHIDE, pid: p.id });
+  }
+
+  // ---- revive ---------------------------------------------------------
+
+  // The carrier of a Monster revives a dead teammate lying within REVIVE_RANGE of them. The revived
+  // player stands up where they fell with REVIVE_HP; the can is consumed.
+  _onRevive(p, victimId) {
+    if (this.state !== 'playing' || !p.alive || !p.monster) return;
+    const v = this.players.get(String(victimId));
+    if (!v || v.alive || v.id === p.id) return;
+    const M = this.cfg.MONSTER;
+    if (dist2D(p.x, p.z, v.x, v.z) > this.cfg.INTERACT_RANGE + M.REVIVE_RANGE) return;
+    const now = this.now();
+    p.monster = false;
+    p.stats.revives += 1;
+    v.alive = true;
+    v.hp = M.REVIVE_HP;
+    v.deathAt = 0;
+    v.cause = null;
+    v.buff = null;
+    v.veilUntil = 0;
+    v.radaUntil = 0;
+    v.radapUntil = 0;
+    v.lastPos = { x: v.x, z: v.z, t: now };
+    this.emit({ e: EV.REVIVE, pid: v.id, by: p.id, name: v.name, byName: p.name, x: r2(v.x), z: r2(v.z), hp: v.hp });
+    this.emit({ e: 'sfx', name: 'monster', x: r2(v.x), y: 1, z: r2(v.z) }, null);
+  }
+
+  // ---- radar ----------------------------------------------------------
+
+  giveRada(pid, ms, v = 'players') {
+    const p = this.players.get(String(pid));
+    if (!p || !p.alive) return;
+    if (v === 'pieces') p.radapUntil = this.now() + ms;
+    else p.radaUntil = this.now() + ms;
+    this.emit({ e: EV.RADA_TAKEN, pid: p.id, name: p.name, ms, v: v === 'pieces' ? 'pieces' : 'players' });
   }
 
   // ---- pieces ----------------------------------------------------------
@@ -548,6 +632,7 @@ export class HostSim {
     if (!Number.isInteger(idx) || idx < 0 || idx >= this.pieces.length) return false;
     if (this.collected.has(idx)) return false;
     this.collected.set(idx, { pid: p.id, name: p.name, at: this.now() });
+    p.stats.pieces += 1;
     this.emit({
       e: EV.PIECE_COLLECTED,
       idx,
@@ -595,6 +680,11 @@ export class HostSim {
     p.buff = null;
     p.veilUntil = 0;
     p.radaUntil = 0;
+    p.radapUntil = 0;
+    p.monster = false;
+    p.hidden = null;
+    p.stats.deaths += 1;
+    if (p.stats.firstDeathMs === null) p.stats.firstDeathMs = Math.max(0, Math.round(p.deathAt - this.startedAt));
     this.emit({ e: EV.DEATH, pid: p.id, cause });
   }
 
@@ -689,6 +779,7 @@ export class HostSim {
         e: EV.WIN,
         timeMs: Math.round(this.now() - this.startedAt),
         collected: [...this.collected.entries()].map(([idx, c]) => ({ idx, pid: c.pid, name: c.name })),
+        scores: this.buildScores(),
       });
       return;
     }
@@ -700,8 +791,25 @@ export class HostSim {
         e: EV.GAME_OVER,
         survivalMs: Math.round(this.now() - this.startedAt),
         got: this.collected.size,
+        scores: this.buildScores(),
       });
     }
+  }
+
+  // Final scoreboard, sorted by pieces, then revives, then fewer deaths.
+  buildScores() {
+    return [...this.players.values()]
+      .map((q) => ({
+        pid: q.id,
+        name: q.name,
+        color: q.color,
+        pieces: q.stats.pieces,
+        revives: q.stats.revives,
+        deaths: q.stats.deaths,
+        diedAtMs: q.stats.firstDeathMs,
+        hides: q.stats.hides,
+      }))
+      .sort((a, b) => b.pieces - a.pieces || b.revives - a.revives || a.deaths - b.deaths);
   }
 
   // ---- snapshots ------------------------------------------------------
@@ -722,10 +830,13 @@ export class HostSim {
         alive: p.alive,
         item: p.item,
         vl: now < p.veilUntil ? 1 : 0,
+        mn: p.monster ? 1 : 0,
+        hd: p.hidden ? 1 : 0,
       })),
       ents: [...this.ents.values()].map((e) => this._snapEnt(e)),
       projs: this.proj.toSnap(),
       rada: [...this.players.values()].filter((q) => q.alive && now < q.radaUntil).map((q) => q.id),
+      radap: [...this.players.values()].filter((q) => q.alive && now < q.radapUntil).map((q) => q.id),
       got: [...this.collected.keys()],
     };
   }

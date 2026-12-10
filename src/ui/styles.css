@@ -639,6 +639,47 @@
   background: radial-gradient(ellipse 34% 7% at 50% 46%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.98) 100%);
 }
 
+/* ---------- Escondido en una taquilla ---------- */
+
+.jr-hide {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.97) 0 26px, rgba(0, 0, 0, 0) 26px 34px),
+    radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, 0.75) 100%);
+}
+
+.jr-hide[hidden] {
+  display: none;
+}
+
+/* ---------- Monster Mango Loco en la mano ---------- */
+
+.jr-monster {
+  position: absolute;
+  right: 20px;
+  bottom: 70px;
+  max-width: 340px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 14px;
+  background: var(--jr-panel);
+  border: 2px solid #35d7ff;
+}
+
+.jr-monster[hidden] {
+  display: none;
+}
+
+.jr-monster-img {
+  height: 54px;
+  width: auto;
+}
+
 /* ---------- Rada (barra con puntos de jugadores) ---------- */
 
 .jr-radar {
@@ -656,8 +697,19 @@
   z-index: 20;
 }
 
+.jr-radar-pieces {
+  top: 142px;
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+  background: rgba(20, 20, 20, 0.72);
+}
+
 .jr-radar[hidden] {
   display: none;
+}
+
+.jr-radar-pieces .jr-radar-tick {
+  background: rgba(255, 255, 255, 0.8);
 }
 
 .jr-radar-tick {
@@ -679,6 +731,48 @@
   border: 2px solid #000;
   transform: translate(-50%, -50%);
   transition: left 0.12s linear;
+}
+
+/* ---------- Marcador final ---------- */
+
+.jr-scorebox {
+  margin: 10px 0;
+  max-height: 34vh;
+  overflow: auto;
+}
+
+.jr-scores {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.jr-scores th,
+.jr-scores td {
+  padding: 4px 8px;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 224, 138, 0.25);
+}
+
+.jr-scores th:first-child,
+.jr-scores td:first-child {
+  text-align: left;
+}
+
+.jr-score-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #000;
+}
+
+.jr-awards {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 14px;
+  text-align: left;
 }
 
 /* ---------- Victoria ---------- */

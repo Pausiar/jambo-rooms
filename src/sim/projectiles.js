@@ -80,6 +80,7 @@ export function createProjectileSystem(ctx) {
   function explode(x, z, ownerId) {
     const R = cfg.CUSHION.AOE_RADIUS;
     for (const p of ctx.alivePlayers()) {
+      if (p.hidden) continue;
       const d = dist2D(x, z, p.x, p.z);
       if (d > R) continue;
       if (cfg.CUSHION.AOE_DAMAGE > 0) ctx.damage(p.id, cfg.CUSHION.AOE_DAMAGE, 'cushion');

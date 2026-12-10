@@ -274,11 +274,59 @@ export function showDeath(cause) {
   }, 4000);
 }
 
+// ---- Marcador final (tabla + premios) ----
+
+function fmtDied(ms) {
+  return ms == null ? '—' : fmtClock(ms);
+}
+
+// scores: [{pid,name,color,pieces,revives,deaths,diedAtMs,hides}]. Fills `box` with the table and awards.
+function renderScores(box, scores) {
+  box.replaceChildren();
+  if (!Array.isArray(scores) || scores.length === 0) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const head = el('tr', {}, ['Jugador', 'Piezas', 'Revivió', 'Muertes', 'Cayó a los', 'Escondites'].map((t) => el('th', { text: t })));
+  const rows = scores.map((s) =>
+    el('tr', {}, [
+      el('td', {}, [el('span', { class: 'jr-score-dot', style: `background:${s.color ?? '#fff'}` }), el('span', { text: ` ${s.name ?? '???'}` })]),
+      el('td', { text: String(s.pieces ?? 0) }),
+      el('td', { text: String(s.revives ?? 0) }),
+      el('td', { text: String(s.deaths ?? 0) }),
+      el('td', { text: fmtDied(s.diedAtMs) }),
+      el('td', { text: String(s.hides ?? 0) }),
+    ]),
+  );
+  const best = (key, better) => {
+    let b = null;
+    for (const s of scores) if (s[key] != null && s[key] > 0 && (!b || better(s, b))) b = s;
+    return b;
+  };
+  const awards = [];
+  const topP = best('pieces', (a, b) => a.pieces > b.pieces);
+  if (topP) awards.push(`🏆 Más piezas: ${topP.name} (${topP.pieces})`);
+  const topR = best('revives', (a, b) => a.revives > b.revives);
+  if (topR) awards.push(`💙 Mejor enfermero: ${topR.name} (${topR.revives})`);
+  const first = scores.filter((s) => s.diedAtMs != null).sort((a, b) => a.diedAtMs - b.diedAtMs)[0];
+  if (first) awards.push(`💀 Primero en caer: ${first.name} (${fmtClock(first.diedAtMs)})`);
+  const topD = best('deaths', (a, b) => a.deaths > b.deaths);
+  if (topD && topD.deaths > 1) awards.push(`☠️ Más muertes: ${topD.name} (${topD.deaths})`);
+  const topH = best('hides', (a, b) => a.hides > b.hides);
+  if (topH) awards.push(`🫣 Rey del escondite: ${topH.name} (${topH.hides})`);
+  box.append(
+    el('table', { class: 'jr-scores' }, [el('thead', {}, [head]), el('tbody', {}, rows)]),
+    el('ul', { class: 'jr-awards' }, awards.map((t) => el('li', { text: t }))),
+  );
+}
+
 // ---- Fin de ronda ----
 
 function buildGameover() {
   gameoverRefs.time = el('p', { class: 'jr-big' });
   gameoverRefs.pieces = el('p', { class: 'jr-big', hidden: '' });
+  gameoverRefs.scores = el('div', { class: 'jr-scorebox', hidden: '' });
   gameoverRefs.restart = el('button', { id: 'jr-restart', type: 'button', class: 'jr-btn', text: 'Reiniciar ronda' });
   gameoverRefs.wait = el('p', { class: 'jr-small', text: 'Esperando al anfitrión…' });
   gameoverRefs.restart.addEventListener('click', () => gameoverHandler && gameoverHandler());
@@ -287,6 +335,7 @@ function buildGameover() {
       el('h1', { class: 'jr-title', text: 'FIN DE LA RONDA' }),
       gameoverRefs.time,
       gameoverRefs.pieces,
+      gameoverRefs.scores,
       gameoverRefs.restart,
       gameoverRefs.wait,
     ]),
@@ -294,8 +343,9 @@ function buildGameover() {
   getRoot().append(gameoverEl);
 }
 
-export function showGameOver({ survivalMs, got, total, isHost, onRestart } = {}) {
+export function showGameOver({ survivalMs, got, total, isHost, onRestart, scores } = {}) {
   if (!gameoverEl) buildGameover();
+  renderScores(gameoverRefs.scores, scores);
   gameoverHandler = onRestart || null;
   gameoverRefs.time.textContent = `Sobrevivisteis ${fmtClock(survivalMs)}`;
   const hasGot = got != null;
@@ -315,6 +365,7 @@ export function hideGameOver() {
 function buildWin() {
   winRefs.time = el('p', { class: 'jr-big' });
   winRefs.list = el('ul', { class: 'jr-list jr-win-list' });
+  winRefs.scores = el('div', { class: 'jr-scorebox', hidden: '' });
   winRefs.restart = el('button', { id: 'jr-win-restart', type: 'button', class: 'jr-btn', text: 'Nueva partida' });
   winRefs.wait = el('p', { class: 'jr-small', text: 'Esperando al anfitrión…' });
   winRefs.restart.addEventListener('click', () => winHandler && winHandler());
@@ -323,6 +374,7 @@ function buildWin() {
       el('h1', { class: 'jr-title', text: '¡VICTORIA!' }),
       winRefs.time,
       winRefs.list,
+      winRefs.scores,
       winRefs.restart,
       winRefs.wait,
     ]),
@@ -330,8 +382,9 @@ function buildWin() {
   getRoot().append(winEl);
 }
 
-export function showVictory({ timeMs, pieces = [], isHost, onRestart } = {}) {
+export function showVictory({ timeMs, pieces = [], isHost, onRestart, scores } = {}) {
   if (!winEl) buildWin();
+  renderScores(winRefs.scores, scores);
   winHandler = onRestart || null;
   const n = pieces.length;
   winRefs.time.textContent = `Habéis reunido las ${n} piezas en ${fmtClock(timeMs)}`;

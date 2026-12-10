@@ -47,7 +47,7 @@ function faceToward(ent, dx, dz) {
 function pickTarget(ent, ctx) {
   const range = cfgOf(ctx).INK.RANGE;
   if (ent.targetPid) {
-    const p = ctx.alivePlayers().find((q) => q.id === ent.targetPid);
+    const p = ctx.alivePlayers().find((q) => q.id === ent.targetPid && !q.hidden);
     if (p && dist2D(ent.x, ent.z, p.x, p.z) <= range) return p;
   }
   const near = ctx.nearestAlive(ent.x, ent.z);

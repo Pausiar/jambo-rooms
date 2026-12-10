@@ -55,23 +55,32 @@ export function initHud() {
   refs.timer = el('div', { id: 'jr-timer', class: 'jr-timer', text: '00:00' });
   refs.pieces = el('div', { id: 'jr-pieces', class: 'jr-pieces', text: 'Piezas: 0/10', hidden: '' });
   refs.clock = el('div', { id: 'jr-clock', class: 'jr-clock', hidden: '' });
+  refs.monster = el('div', { id: 'jr-monster', class: 'jr-monster', hidden: '' }, [
+    el('img', { class: 'jr-monster-img', src: `${import.meta.env.BASE_URL}assets/img/monster-can.webp`, alt: '' }),
+    el('span', { text: 'Monster Mango Loco — E junto a un compañero caído' }),
+  ]);
+  refs.hide = el('div', { id: 'jr-hide', class: 'jr-hide', hidden: '' });
   refs.radar = el('div', { id: 'jr-radar', class: 'jr-radar', hidden: '' });
+  refs.radarP = el('div', { id: 'jr-radar-p', class: 'jr-radar jr-radar-pieces', hidden: '' });
   refs.flash = el('div', { id: 'jr-flash', class: 'jr-flash' });
   refs.feed = el('div', { id: 'jr-feed', class: 'jr-feed' });
   refs.spectate = el('div', { id: 'jr-spectate', class: 'jr-spectate', hidden: '' });
   refs.crosshair = el('div', { id: 'jr-crosshair', class: 'jr-crosshair', text: '+', hidden: '' });
 
   hudEl = el('div', { id: 'jr-hud', class: 'jr-hud', hidden: '' }, [
+    refs.hide,
     refs.flash,
     refs.buff,
     refs.health,
     refs.item,
+    refs.monster,
     refs.prompt,
     refs.players,
     refs.timer,
     refs.pieces,
     refs.clock,
     refs.radar,
+    refs.radarP,
     refs.feed,
     refs.spectate,
     refs.crosshair,
@@ -209,42 +218,59 @@ export function setCrosshair(b) {
   refs.crosshair.hidden = !b;
 }
 
-// Radar bar. `data` = { dots: [{id,pos 0..1,color,dist}], holders } or null to hide.
-// Dots are reused by id so they glide instead of being rebuilt every frame.
-const radarDots = new Map();
-export function setRadar(data) {
+// Radar bars. `data` = { dots: [{id,pos 0..1,color,dist,(range)}], holders } or null to hide.
+// Dots are reused by id so they glide instead of being rebuilt every frame. One bar for player
+// dots (setRadar) and one for missing pieces (setPieceRadar, white dots).
+function makeRadarBar(refKey, near) {
+  const dotsById = new Map();
+  return (data) => {
+    ensure();
+    const bar = refs[refKey];
+    if (!data) {
+      if (!bar.hidden) {
+        bar.hidden = true;
+        for (const d of dotsById.values()) d.remove();
+        dotsById.clear();
+      }
+      return;
+    }
+    if (bar.hidden) {
+      bar.hidden = false;
+      bar.replaceChildren(el('div', { class: 'jr-radar-tick', text: '' }));
+    }
+    bar.title = `Radar de ${data.holders}`;
+    const seen = new Set();
+    for (const d of data.dots) {
+      seen.add(d.id);
+      let node = dotsById.get(d.id);
+      if (!node) {
+        node = el('div', { class: 'jr-radar-dot' });
+        bar.append(node);
+        dotsById.set(d.id, node);
+      }
+      node.style.left = `${(Math.min(1, Math.max(0, d.pos)) * 100).toFixed(2)}%`;
+      node.style.background = d.color;
+      const k = Math.max(0, Math.min(1, 1 - d.dist / near));
+      node.style.transform = `translate(-50%, -50%) scale(${(0.8 + k * 0.7).toFixed(2)})`;
+    }
+    for (const [id, node] of dotsById) {
+      if (!seen.has(id)) {
+        node.remove();
+        dotsById.delete(id);
+      }
+    }
+  };
+}
+
+export const setRadar = makeRadarBar('radar', 150);
+export const setPieceRadar = makeRadarBar('radarP', 180);
+export function setMonster(on) {
   ensure();
-  if (!data) {
-    if (!refs.radar.hidden) {
-      refs.radar.hidden = true;
-      for (const d of radarDots.values()) d.remove();
-      radarDots.clear();
-    }
-    return;
-  }
-  if (refs.radar.hidden) {
-    refs.radar.hidden = false;
-    refs.radar.replaceChildren(el('div', { class: 'jr-radar-tick', text: '' }));
-  }
-  refs.radar.title = `Rada de ${data.holders}`;
-  const seen = new Set();
-  for (const d of data.dots) {
-    seen.add(d.id);
-    let node = radarDots.get(d.id);
-    if (!node) {
-      node = el('div', { class: 'jr-radar-dot' });
-      refs.radar.append(node);
-      radarDots.set(d.id, node);
-    }
-    node.style.left = `${(Math.min(1, Math.max(0, d.pos)) * 100).toFixed(2)}%`;
-    node.style.background = d.color;
-    const near = Math.max(0, Math.min(1, 1 - d.dist / 150));
-    node.style.transform = `translate(-50%, -50%) scale(${(0.8 + near * 0.7).toFixed(2)})`;
-  }
-  for (const [id, node] of radarDots) {
-    if (!seen.has(id)) {
-      node.remove();
-      radarDots.delete(id);
-    }
-  }
+  refs.monster.hidden = !on;
+}
+
+// Inside a locker: view reduced to the vent slots.
+export function setHidden(on) {
+  ensure();
+  refs.hide.hidden = !on;
 }

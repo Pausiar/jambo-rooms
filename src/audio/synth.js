@@ -257,6 +257,22 @@ const RECIPES = {
   },
 
   // Two quick sine pops (1250 Hz, then 1650 Hz) with a 0.07s gap. 0.35s.
+  // Can opening: click, then a fizz of highpassed noise and a short glug. 0.9s.
+  monster: {
+    dur: 0.9,
+    build(ctx, out) {
+      tone(ctx, out, 'square', 1900, 0, 0.02, 0.5, 0.001);
+      const src = noise(ctx, 0.9);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3500;
+      src.connect(hp);
+      hp.connect(envelope(ctx, 0.03, 0.45, 0.02, 0.8)).connect(out);
+      src.start(0.03);
+      tone(ctx, out, 'sine', 220, 0.5, 0.75, 0.25, 0.03);
+    },
+  },
+
   whatsapp: {
     dur: 0.35,
     build(ctx, out) {

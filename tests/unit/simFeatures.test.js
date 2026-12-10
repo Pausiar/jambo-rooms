@@ -517,10 +517,12 @@ test('wall characters: at most 2 alive, with the AVOID_R of existing ones passed
   const w = mods.wallchar.created[0];
   assert.equal(w.nz, 1, 'the wall normal is passed through');
 
-  assert.ok(calls.length >= 2);
-  assert.equal(calls[0].minD, CFG.WALLCHAR.SPAWN_MIN);
-  assert.equal(calls[0].maxD, CFG.WALLCHAR.SPAWN_MAX);
-  const withOne = calls.find((c) => c.avoid.length === 1);
+  // Lockers and vending machines also look for wall spots; keep only the wall characters' calls.
+  const wcCalls = calls.filter((c) => c.minD === CFG.WALLCHAR.SPAWN_MIN && c.maxD === CFG.WALLCHAR.SPAWN_MAX);
+  assert.ok(wcCalls.length >= 2);
+  assert.equal(wcCalls[0].minD, CFG.WALLCHAR.SPAWN_MIN);
+  assert.equal(wcCalls[0].maxD, CFG.WALLCHAR.SPAWN_MAX);
+  const withOne = wcCalls.find((c) => c.avoid.length === 1);
   assert.ok(withOne, 'a later call avoids the existing wall character');
   assert.equal(withOne.avoid[0].r, CFG.WALLCHAR.AVOID_R);
 });
@@ -614,4 +616,145 @@ test('clock interact is routed to the clock module within range only', () => {
   sim.handleMessage('H', { t: 'interact', target: c.id });
   assert.equal(c.s, 'spin');
   assert.ok(byType(events, 'sfx').some((e) => e.name === 'clock'));
+});
+
+test('monster: E takes the can; the carrier revives a fallen teammate with REVIVE_HP, once', () => {
+  const { sim, events } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  const c = sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  h.x = 0; h.z = 0;
+  c.x = 2; c.z = 0;
+  const m = sim.spawnEntity('monster', { x: 0.5, z: 0 });
+  sim.handleMessage('H', { t: 'interact', target: m.id });
+  assert.equal(h.monster, true);
+  assert.equal(sim.buildSnapshot().players.find((q) => q.id === 'H').mn, 1);
+  assert.equal(byType(events, 'monsterTaken').length, 1);
+
+  // Reviving a living teammate does nothing.
+  sim.handleMessage('H', { t: 'interact', target: 'rv_C' });
+  assert.equal(h.monster, true);
+
+  sim.kill('C', 'test');
+  assert.equal(c.alive, false);
+  sim.handleMessage('H', { t: 'interact', target: 'rv_C' });
+  assert.equal(c.alive, true);
+  assert.equal(c.hp, CFG.MONSTER.REVIVE_HP);
+  assert.equal(h.monster, false, 'the can is consumed');
+  const rv = byType(events, 'revive');
+  assert.equal(rv.length, 1);
+  assert.equal(rv[0].pid, 'C');
+  assert.equal(rv[0].by, 'H');
+
+  // Without a Monster, nothing happens.
+  sim.kill('C', 'test');
+  sim.handleMessage('H', { t: 'interact', target: 'rv_C' });
+  assert.equal(c.alive, false);
+});
+
+test('monster: too far from the body, or the carrier is dead, does not revive', () => {
+  const { sim } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  const c = sim.addPlayer('C', 'Bo');
+  sim.addPlayer('D', 'Cy');
+  sim.startRound();
+  h.x = 0; h.z = 0; c.x = 40; c.z = 0;
+  h.monster = true;
+  sim.kill('C', 'test');
+  sim.handleMessage('H', { t: 'interact', target: 'rv_C' });
+  assert.equal(c.alive, false, 'out of range');
+  assert.equal(h.monster, true);
+});
+
+test('locker: E hides the player (frozen, untargetable), E again or HIDE_MS releases, then it cools down', () => {
+  const { sim, clock, events } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  sim.startRound();
+  h.x = 0; h.z = 0;
+  const l = sim.spawnEntity('locker', { x: 0, z: 1.2, nx: 0, nz: -1 });
+  sim.handleMessage('H', { t: 'interact', target: l.id });
+  assert.equal(l.s, 'busy');
+  assert.equal(l.o, 'H');
+  assert.ok(h.hidden);
+  assert.equal(sim.buildSnapshot().players[0].hd, 1);
+  assert.equal(byType(events, 'hide').length, 1);
+  assert.equal(h.stats.hides, 1);
+  assert.equal(sim.ctx.nearestAlive(0, 0), null, 'enemies cannot target a hidden player');
+
+  // Frozen: input does not move it.
+  const hx = h.x, hz = h.z;
+  clock.t += 100;
+  sim.handleMessage('H', { t: 'input', x: hx + 1, z: hz, yaw: 0, pitch: 0, run: false });
+  assert.equal(h.x, hx);
+
+  // E again lets them out.
+  sim.handleMessage('H', { t: 'interact', target: l.id });
+  assert.equal(l.s, 'cool');
+  assert.equal(h.hidden, null);
+  assert.equal(byType(events, 'unhide').length, 1);
+  assert.equal(sim.ctx.nearestAlive(0, 0).p.id, 'H');
+
+  // Cooling: cannot enter; after the cooldown it is free again (and the player's own cooldown passed).
+  sim.handleMessage('H', { t: 'interact', target: l.id });
+  assert.equal(l.s, 'cool');
+  clock.t += CFG.LOCKER.COOLDOWN_MS + 100;
+  sim.step(CFG.LOCKER.COOLDOWN_MS / 1000 + 0.1);
+  assert.equal(l.s, 'free');
+});
+
+test('locker: releases at HIDE_MS and when the occupant dies; second player cannot enter a busy one', () => {
+  const { sim } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  const c = sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  h.x = 0; h.z = 0; c.x = 1; c.z = 0;
+  const l = sim.spawnEntity('locker', { x: 0, z: 1.2, nx: 0, nz: -1 });
+  sim.handleMessage('H', { t: 'interact', target: l.id });
+  c.x = 0.5; c.z = 0;
+  sim.handleMessage('C', { t: 'interact', target: l.id });
+  assert.equal(l.o, 'H', 'busy locker stays with its occupant');
+  sim.step(CFG.LOCKER.HIDE_MS / 1000 + 0.2);
+  assert.equal(l.s, 'cool');
+  assert.equal(h.hidden, null);
+
+  const l2 = sim.spawnEntity('locker', { x: 3, z: 1.2, nx: 0, nz: -1 });
+  c.x = 3; c.z = 0;
+  sim.handleMessage('C', { t: 'interact', target: l2.id });
+  assert.ok(c.hidden);
+  sim.kill('C', 'test');
+  assert.equal(c.hidden, null);
+});
+
+test('scoreboard: game over and win carry per-player stats', () => {
+  const { sim, events } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  const c = sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  sim._collectPiece(h, 0);
+  sim._collectPiece(h, 1);
+  sim.kill('C', 'test');
+  sim.kill('H', 'test');
+  sim.step(0.1);
+  const go = byType(events, 'gameOver')[0];
+  assert.ok(go, 'game over emitted');
+  assert.equal(go.scores.length, 2);
+  assert.equal(go.scores[0].pid, 'H');
+  assert.equal(go.scores[0].pieces, 2);
+  assert.equal(go.scores[1].deaths, 1);
+  assert.equal(typeof go.scores[1].diedAtMs, 'number');
+});
+
+test('piece radar: holders are listed in snapshot.radap, separate from the player radar', () => {
+  const { sim, clock } = makeRealSim();
+  const h = sim.addPlayer('H', 'Ana');
+  sim.addPlayer('C', 'Bo');
+  sim.startRound();
+  sim.giveRada('H', 5000, 'pieces');
+  assert.deepEqual(sim.buildSnapshot().radap, ['H']);
+  assert.deepEqual(sim.buildSnapshot().rada, []);
+  sim.giveRada('C', 5000);
+  assert.deepEqual(sim.buildSnapshot().rada, ['C']);
+  clock.t += 6000;
+  assert.deepEqual(sim.buildSnapshot().radap, []);
+  void h;
 });

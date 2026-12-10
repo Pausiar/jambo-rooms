@@ -170,6 +170,8 @@ export function createClientGame({
     effects.setPoops([]);
     entityViews.clear();
     hud.setRadar(null);
+    hud.setPieceRadar(null);
+    hud.setHidden(false);
   }
 
   // ---- screens ----
@@ -233,6 +235,18 @@ export function createClientGame({
     if (controller) spectator.reset(controller.state.x, controller.state.z);
   }
 
+  // A Monster brought somebody back. Everybody gets a feed line; the revived player's own client
+  // leaves the death/spectator state and stands up where it fell.
+  function onRevive(ev) {
+    hud.feed(`${ev.byName ?? nameOf(ev.by)} ha revivido a ${ev.name ?? nameOf(ev.pid)} con un Monster Mango Loco`);
+    if (ev.pid !== localId) return;
+    localDead = false;
+    const deathEl = document.getElementById('jr-death');
+    if (deathEl) deathEl.hidden = true;
+    if (controller) controller.teleport(ev.x, ev.z, controller.state.yaw);
+    refreshPause();
+  }
+
   // Shared end-of-round cleanup for gameOver and win.
   function endRoundScreen() {
     screen = 'over';
@@ -254,6 +268,7 @@ export function createClientGame({
       total: pieces.length,
       isHost,
       onRestart: () => session.sendRestart(),
+      scores: ev.scores,
     });
   }
 
@@ -267,6 +282,7 @@ export function createClientGame({
       })),
       isHost,
       onRestart: () => session.sendRestart(),
+      scores: ev.scores,
     });
   }
 
@@ -370,8 +386,19 @@ export function createClientGame({
             : `El reloj ha despertado: ${nameOf(ev.pid)} tiene que correr`,
         );
         break;
+      case EV.MONSTER_TAKEN:
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido un Monster Mango Loco`);
+        break;
+      case EV.REVIVE:
+        onRevive(ev);
+        break;
+      case EV.HIDE:
+        if (ev.pid === localId && controller) controller.teleport(ev.x, ev.z, controller.state.yaw);
+        break;
+      case EV.UNHIDE:
+        break;
       case EV.RADA_TAKEN:
-        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido la rada`);
+        hud.feed(`${ev.name ?? nameOf(ev.pid)} ha cogido el radar${ev.v === 'pieces' ? ' de piezas' : ''}`);
         break;
       case EV.INK_HIT:
         if (ev.pid === localId) overlays.showInk(CFG.INK.OVERLAY_MS);
@@ -457,10 +484,11 @@ export function createClientGame({
     const me = snap ? (snap.players.find((p) => p.id === localId) ?? null) : null;
     const alive = screen === 'game' && session.roundState === 'playing' && !localDead && (me ? me.alive : true);
     const canPlay = alive && (testMode || input.isLocked());
+    const hiddenMe = alive && me?.hd === 1;
     const others = view.players.filter((p) => p.id !== localId);
 
     if (alive) {
-      if (canPlay) {
+      if (canPlay && !hiddenMe) {
         controller.update(dt, input);
         session.sendInput({
           x: controller.state.x,
@@ -492,7 +520,12 @@ export function createClientGame({
     if (fantaEndsAt !== null && performance.now() >= fantaEndsAt) clearBuff();
 
     let prompt = null;
-    if (canPlay) {
+    if (canPlay && hiddenMe) {
+      // Inside a locker: the only action is getting out.
+      prompt = 'Pulsa E para salir';
+      const mine = view.ents.find((x) => x.k === 'locker' && x.o === localId);
+      if (mine && pressE) session.sendInteract(mine.id);
+    } else if (canPlay) {
       const eye = controller.getEye();
       const fwd = controller.getForward();
       const target = findInteractTarget({
@@ -507,6 +540,10 @@ export function createClientGame({
         breads: view.ents.filter((e) => e.k === 'bread'),
         clocks: view.ents.filter((e) => e.k === 'clock' && e.s === 'idle'),
         radas: view.ents.filter((e) => e.k === 'rada'),
+        monsters: view.ents.filter((e) => e.k === 'monster'),
+        lockers: view.ents.filter((e) => e.k === 'locker'),
+        corpses: namedPlayers(others).filter((q) => q.alive === false),
+        hasMonster: me?.mn === 1,
         hp: me?.hp ?? CFG.MAX_HP,
         cfg: CFG,
       });
@@ -542,6 +579,8 @@ export function createClientGame({
     if (screen === 'game' || screen === 'over') {
       once('hp', me ? me.hp : CFG.MAX_HP, (v) => hud.setHealth(v, CFG.MAX_HP));
       once('item', heldItem, (v) => hud.setHeldItem(v));
+      once('monster', alive && me?.mn === 1, (v) => hud.setMonster(v));
+      once('hidden', hiddenMe, (v) => hud.setHidden(v));
       once('prompt', prompt, (v) => hud.setPrompt(v));
       once('cross', canPlay, (v) => hud.setCrosshair(v));
       once('pieces', gotSet.size, (n) => hud.setPieces(n, pieces.length));
@@ -562,6 +601,7 @@ export function createClientGame({
       }
       if (clockEndsAt !== null) hud.setClockWarning(Math.max(0, clockEndsAt - performance.now()));
       updateRadar(snap, view);
+      updatePieceRadar(snap, uncollected);
 
       const spectating =
         !alive && screen === 'game' && spectator.mode === 'follow' && spectator.targetId
@@ -598,6 +638,30 @@ export function createClientGame({
     hud.setRadar({ dots, holders });
   }
 
+  // Piece radar: white dots, one per missing piece within PIECE_RADAR_RANGE m, same bearing mapping.
+  const PIECE_RADAR_RANGE = 180;
+  function updatePieceRadar(snapNow, missing) {
+    const on = screen === 'game' && snapNow && Array.isArray(snapNow.radap) && snapNow.radap.length > 0 && controller;
+    if (!on) {
+      hud.setPieceRadar(null);
+      return;
+    }
+    const st = controller.state;
+    const fx = -Math.sin(st.yaw);
+    const fz = -Math.cos(st.yaw);
+    const dots = [];
+    for (const q of missing) {
+      const dx = q.x - st.x;
+      const dz = q.z - st.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > PIECE_RADAR_RANGE) continue;
+      const ahead = dx * fx + dz * fz;
+      const side = dx * -fz + dz * fx;
+      dots.push({ id: q.id, pos: 0.5 + Math.atan2(side, ahead) / (2 * Math.PI), color: '#ffffff', dist });
+    }
+    hud.setPieceRadar({ dots, holders: snapNow.radap.map((id) => nameOf(id)).join(', ') });
+  }
+
   function frame(now) {
     if (disposed) return;
     requestAnimationFrame(frame);
@@ -630,7 +694,7 @@ export function createClientGame({
         const extra = {};
         if (kind === 'foot' || kind === 'preacher' || kind === 'vale') extra.targetPid = localId;
         if (kind === 'bond') extra.ownerPid = localId;
-        if (kind === 'wallchar' || kind === 'vending') {
+        if (kind === 'wallchar' || kind === 'vending' || kind === 'locker') {
           if (x === undefined || z === undefined) {
             const spot = world.findWallSpot(Math.random, controller.state.x, controller.state.z, 2, 10);
             if (!spot) return null;
