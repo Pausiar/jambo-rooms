@@ -173,30 +173,72 @@ const SKIN_HEX = 0xf1c9a5;
 const LEG_HEX = 0x2b2b3a;
 const ARM_SWING = 0.8;
 const LIMB_EASE_PER_S = 12;
+const HEAD_SIZE = 0.32;
+// Photo faces: 256x256 squares, drawn through an ellipse covering the central
+// ~86% so the photo backgrounds (checkerboard, white) never show square edges.
+export const FACE_COUNT = 8;
+const FACE_PX = 256;
+const FACE_ELLIPSE_SCALE = 0.86;
 
 let avatarShared = null;
-let faceTex = null;
+const faceTextures = new Array(FACE_COUNT).fill(null);
+const faceMaterials = new Array(FACE_COUNT).fill(null);
 
-function faceTexture() {
-  if (faceTex) return faceTex;
-  const cv = document.createElement('canvas');
-  cv.width = 64;
-  cv.height = 64;
+// Paints the face canvas: skin-coloured ellipse until the photo is ready, then
+// the photo clipped to the same ellipse.
+function paintFace(cv, img) {
   const g = cv.getContext('2d');
-  g.clearRect(0, 0, 64, 64);
-  g.fillStyle = '#2a1a10';
-  g.fillRect(16, 24, 10, 10); // left eye
-  g.fillRect(38, 24, 10, 10); // right eye
-  g.fillRect(22, 42, 20, 3); // mouth
-  g.fillRect(21, 39, 3, 3); // mouth corners
-  g.fillRect(40, 39, 3, 3);
-  faceTex = new THREE.CanvasTexture(cv);
-  faceTex.magFilter = THREE.NearestFilter;
-  faceTex.minFilter = THREE.NearestFilter;
-  faceTex.generateMipmaps = false;
-  faceTex.colorSpace = THREE.SRGBColorSpace;
-  faceTex.userData.shared = true;
-  return faceTex;
+  const c = FACE_PX / 2;
+  const r = (FACE_PX * FACE_ELLIPSE_SCALE) / 2;
+  g.clearRect(0, 0, FACE_PX, FACE_PX);
+  g.save();
+  g.beginPath();
+  g.ellipse(c, c, r, r, 0, 0, Math.PI * 2);
+  g.closePath();
+  if (img) {
+    g.clip();
+    g.drawImage(img, 0, 0, FACE_PX, FACE_PX);
+  } else {
+    g.fillStyle = '#' + SKIN_HEX.toString(16).padStart(6, '0');
+    g.fill();
+  }
+  g.restore();
+}
+
+// Photo face texture for index 0..FACE_COUNT-1, cached per index (shared
+// singleton, userData.shared). Shows the skin placeholder until the image loads.
+export function loadFaceTexture(index) {
+  const i = ((Math.floor(index) % FACE_COUNT) + FACE_COUNT) % FACE_COUNT;
+  if (faceTextures[i]) return faceTextures[i];
+  const cv = document.createElement('canvas');
+  cv.width = FACE_PX;
+  cv.height = FACE_PX;
+  paintFace(cv, null);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
+  faceTextures[i] = tex;
+
+  const img = new Image();
+  img.onload = () => {
+    paintFace(cv, img);
+    tex.needsUpdate = true;
+  };
+  img.onerror = () => {
+    console.warn(`face texture ${i + 1} failed to load`);
+  };
+  img.src = `${import.meta.env.BASE_URL}assets/img/faces/face${i + 1}.webp`;
+  return tex;
+}
+
+function faceMaterial(index) {
+  const i = ((Math.floor(index) % FACE_COUNT) + FACE_COUNT) % FACE_COUNT;
+  if (!faceMaterials[i]) {
+    faceMaterials[i] = flag(
+      new THREE.MeshBasicMaterial({ map: loadFaceTexture(i), transparent: true, alphaTest: 0.5 }),
+    );
+  }
+  return faceMaterials[i];
 }
 
 function flag(obj) {
@@ -211,11 +253,11 @@ function getAvatarShared() {
     legGeo: flag(new THREE.BoxGeometry(0.16, 0.85, 0.18)),
     torsoGeo: flag(new THREE.BoxGeometry(0.46, 0.62, 0.26)),
     armGeo: flag(new THREE.BoxGeometry(0.12, 0.62, 0.14)),
-    headGeo: flag(new THREE.BoxGeometry(0.3, 0.3, 0.3)),
-    faceGeo: flag(new THREE.PlaneGeometry(0.26, 0.26)),
+    headGeo: flag(new THREE.BoxGeometry(HEAD_SIZE, HEAD_SIZE, HEAD_SIZE)),
+    faceGeo: flag(new THREE.PlaneGeometry(HEAD_SIZE, HEAD_SIZE)),
     legMat: flag(new THREE.MeshLambertMaterial({ color: LEG_HEX })),
     skinMat: flag(new THREE.MeshLambertMaterial({ color: SKIN_HEX })),
-    faceMat: flag(new THREE.MeshBasicMaterial({ map: faceTexture(), transparent: true, alphaTest: 0.5 })),
+    faceMaterial,
     colorMat(colorHex) {
       const key = new THREE.Color(colorHex).getHex();
       let m = colorMats.get(key);
@@ -235,8 +277,9 @@ function getAvatarShared() {
 }
 
 // Humanoid remote player, origin at the feet, facing local -Z.
-// 7 meshes: legs x2, torso, arms x2, head, face (child of head).
-export function buildPlayerAvatar(colorHex) {
+// 7 meshes: legs x2, torso, arms x2, head, face (child of head, photo face
+// index faceIndex on the front of the head).
+export function buildPlayerAvatar(colorHex, faceIndex = 0) {
   const s = getAvatarShared();
   const colorMat = s.colorMat(colorHex ?? '#ffffff');
   const g = new THREE.Group();
@@ -256,8 +299,9 @@ export function buildPlayerAvatar(colorHex) {
   const armL = mesh(s.armGeo, colorMat, -0.3, 1.45, 'armL');
   const armR = mesh(s.armGeo, colorMat, 0.3, 1.45, 'armR');
   const head = mesh(s.headGeo, s.skinMat, 0, 1.65, 'head');
-  const face = new THREE.Mesh(s.faceGeo, s.faceMat);
-  face.position.set(0, 0, -0.151);
+  const face = new THREE.Mesh(s.faceGeo, s.faceMaterial(faceIndex));
+  // Just outside the head's front (-Z) face, which sits at -HEAD_SIZE/2.
+  face.position.set(0, 0, -(HEAD_SIZE / 2 + 0.001));
   face.rotation.y = Math.PI; // visible from -Z
   face.name = 'face';
   head.add(face);

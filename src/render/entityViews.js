@@ -13,6 +13,7 @@ import {
   buildNameTag,
   buildVendingMachine,
   buildBreadMesh,
+  FACE_COUNT,
 } from './models.js';
 import { getHaloTexture } from './effects.js';
 
@@ -62,6 +63,14 @@ function hashPhase(id) {
   const s = String(id);
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return ((h >>> 0) % 1000) / 1000 * TAU;
+}
+
+// Face index for a player id: the same id gives the same face on every peer.
+function faceIndexFor(id) {
+  let h = 0;
+  const s = String(id);
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return (h >>> 0) % FACE_COUNT;
 }
 
 function toList(c) {
@@ -249,7 +258,7 @@ export function createEntityViews(scene, tex) {
   function createPlayer(p) {
     const root = new THREE.Group();
     root.name = 'player:' + p.id;
-    const avatar = buildPlayerAvatar(p.color ?? '#ffffff');
+    const avatar = buildPlayerAvatar(p.color ?? '#ffffff', faceIndexFor(p.id));
     const tag = buildNameTag(p.name ?? '', p.color ?? '#ffffff');
     tag.position.set(0, NAME_TAG_Y, 0);
     root.add(avatar, tag);
